@@ -1,0 +1,14 @@
+# 构建产物与二进制（发行包只在 Gitee releases 提供）
+src/flappy.exe
+src/res.o
+flappy.exe
+flappy-nailong-reload.apk
+*.o
+*.obj
+*.ppm
+*.bak
+
+# 签名密钥不入库
+android/nailong-release.jks
+*.jks
+*.keystore

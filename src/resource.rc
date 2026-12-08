@@ -1,0 +1,45 @@
+/* ======================================================================
+   资源脚本：把全部 23 张像素 FBI1 贴图塞进 exe 资源段。
+   ====================================================================== */
+
+101 RCDATA "assets/bg.bin"
+102 RCDATA "assets/ground.bin"
+
+201 RCDATA "assets/bird0.bin"
+202 RCDATA "assets/bird1.bin"
+203 RCDATA "assets/bird2.bin"
+204 RCDATA "assets/bird3.bin"
+205 RCDATA "assets/bird4.bin"
+206 RCDATA "assets/bird5.bin"
+
+301 RCDATA "assets/bullet.bin"
+
+401 RCDATA "assets/pipe0_body.bin"
+402 RCDATA "assets/pipe0_cap.bin"
+403 RCDATA "assets/pipe1_body.bin"
+404 RCDATA "assets/pipe1_cap.bin"
+405 RCDATA "assets/pipe2_body.bin"
+406 RCDATA "assets/pipe2_cap.bin"
+
+501 RCDATA "assets/mob_mouse.bin"
+502 RCDATA "assets/mob_dog.bin"
+503 RCDATA "assets/mob_snake.bin"
+504 RCDATA "assets/mob_pig.bin"
+505 RCDATA "assets/mob_chicken.bin"
+506 RCDATA "assets/mob_cow.bin"
+507 RCDATA "assets/boss_egg.bin"
+508 RCDATA "assets/boss_poop.bin"
+509 RCDATA "assets/icons.bin"
+510 RCDATA "assets/mob_seal.bin"
+511 RCDATA "assets/mob_thief.bin"
+512 RCDATA "assets/mob_balloon.bin"
+513 RCDATA "assets/mob_goose.bin"
+514 RCDATA "assets/mob_zebra.bin"
+515 RCDATA "assets/mob_mosquito.bin"
+516 RCDATA "assets/boss_plane.bin"
+517 RCDATA "assets/boss_octo.bin"
+518 RCDATA "assets/boss_sun.bin"
+
+601 RCDATA "assets/bgm_normal.bin"
+602 RCDATA "assets/bgm_boss.bin"
+603 RCDATA "assets/bgm_shuffle.bin"

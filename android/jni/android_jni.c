@@ -49,7 +49,8 @@ static const char *g_asset_names[ASSET_COUNT] = {
     "boss_egg.bin", "boss_poop.bin", "icons.bin",
     "mob_seal.bin", "mob_thief.bin", "mob_balloon.bin",
     "mob_goose.bin", "mob_zebra.bin", "mob_mosquito.bin",
-    "boss_plane.bin", "boss_octo.bin", "boss_sun.bin"
+    "boss_plane.bin", "boss_octo.bin", "boss_sun.bin",
+    "strawberry.bin", "strawberry_gold.bin"
 };
 
 const unsigned char *platform_asset(int id, int *size)
@@ -201,6 +202,8 @@ Java_com_nailong_flappyreload_MainActivity_nativeInit(
         game.total_pipes      = sd.total_pipes;
         game.tutorial_seen    = sd.tutorial_seen;
         game.seen_enemies     = sd.seen_enemies;
+        game.strawberries     = sd.strawberries;
+        game.strawberries_earned = sd.strawberries_earned;
         game_init();
         g_inited = 1;
     }

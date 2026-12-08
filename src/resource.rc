@@ -39,6 +39,8 @@
 516 RCDATA "assets/boss_plane.bin"
 517 RCDATA "assets/boss_octo.bin"
 518 RCDATA "assets/boss_sun.bin"
+519 RCDATA "assets/strawberry.bin"
+520 RCDATA "assets/strawberry_gold.bin"
 
 601 RCDATA "assets/bgm_normal.bin"
 602 RCDATA "assets/bgm_boss.bin"

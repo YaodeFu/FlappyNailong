@@ -470,6 +470,7 @@ void enemy_hit(int idx, float dmg)
         int want_phase = (ratio <= 0.34f) ? 2 : ((ratio <= 0.68f) ? 1 : 0);
         if (e->is_mini && want_phase > 1) want_phase = 1;
         if (want_phase > e->boss_phase) {
+            int old_phase = e->boss_phase;
             e->boss_phase   = want_phase;
             e->shoot_cd     = 0.90f;
             e->pattern_step = 0;
@@ -482,6 +483,14 @@ void enemy_hit(int idx, float dmg)
             sfx_play(SFX_BOSS_WARN);
             game_show_banner("SPELL CARD",
                              enemy_spell_name(e->type, e->boss_phase), 2.1f);
+            /* v1.3.6 阶段掉落（小首领只有 1 段符卡，只会触发 1 阶段掉落）：
+               注意 v1.3.5 及之前换阶段不掉任何经验，BOSS_PHASE_XP 是本次
+               新定义的数值（X = 30 + 10*(stage-1)），击败 Boss 时另掉 2X。
+               1 阶段：随机 Buff 球；2 阶段：血量球（满血时拾取按原规则+100 分）。 */
+            if (old_phase == 0)
+                game_spawn_random_buff_orb(e->x - 60.0f, e->y);
+            if (want_phase >= 2)
+                game_spawn_orb(e->x - 60.0f, e->y + 12.0f, ORB_HEAL, 1);
         }
     }
 

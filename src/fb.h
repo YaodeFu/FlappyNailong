@@ -46,12 +46,12 @@
 #define CARD_COUNT      64
 #define RELIC_COUNT     8
 #define TAG_COUNT       6
-#define ACH_COUNT       10
+#define ACH_COUNT       12
 #define ICON_SIZE       48
 #define ICON_COUNT      72
 
-#define APP_VERSION_STR     "1.3.4"
-#define APP_VERSION_CODE    7
+#define APP_VERSION_STR     "1.3.6"
+#define APP_VERSION_CODE    9
 #define UPDATE_MANIFEST_URL "https://gitee.com/api/v5/repos/SaoZhengOvO/flappy-nailong/contents/version.json"
 
 #define RECORD_FILE     "flappy_roguelike_record.txt"
@@ -88,6 +88,13 @@ enum {
     UI_HIT_BACK         = 124,
     UI_HIT_PAGE_PREV    = 125,
     UI_HIT_PAGE_NEXT    = 126,
+    UI_HIT_SHOP         = 130,   /* 主菜单草莓商店入口 */
+    UI_HIT_SHOP_CLOSE   = 131,   /* 草莓商店关闭 */
+    UI_HIT_ASK_SHOP     = 132,   /* 开局询问：花草莓选天赋（打开商店） */
+    UI_HIT_ASK_START    = 133,   /* 开局询问：直接开始 */
+    UI_HIT_SHOP_TIER_BASE = 140, /* 草莓商店档位行：140..143（普通/稀有/史诗/传说） */
+    UI_HIT_SHOP_REROLL  = 144,   /* 草莓商店刷新三选一（1 草莓） */
+    UI_HIT_SHOP_PICK_BASE = 150, /* 草莓商店三选一卡片：150..152 */
     UI_HIT_SKIN_BASE    = 200
 };
 
@@ -102,7 +109,7 @@ enum {
     UPD_ERROR       = 6
 };
 
-/* ---------------- 成就编号（10 项） ---------------- */
+/* ---------------- 成就编号（12 项） ---------------- */
 enum {
     ACH_SCORE_1500  = 0,
     ACH_GRAZE_30    = 1,
@@ -113,7 +120,9 @@ enum {
     ACH_PIPES_50    = 6,
     ACH_SCORE_10000 = 7,
     ACH_NOHIT_BOSS  = 8,
-    ACH_BOSS_5      = 9
+    ACH_BOSS_5      = 9,
+    ACH_STRAWBERRY_3   = 10, /* v1.3.6 累计收集到 3 颗草莓 */
+    ACH_STRAWBERRY_GOLD = 11 /* v1.3.6 收集到一颗金草莓 */
 };
 
 /* ---------------- 资源编号（对应 resource.rc） ---------------- */
@@ -151,6 +160,9 @@ enum {
     ASSET_BOSS_PLANE,
     ASSET_BOSS_OCTO,
     ASSET_BOSS_SUN,
+    ASSET_STRAWBERRY,      /* Celeste 原作红草莓（16x16） */
+    ASSET_STRAWBERRY_GOLD, /* 金草莓（Celeste 原作 18x16 独立贴图，非红草莓改色；
+                               源图 10 倍最近邻放大存放为 180x160，游戏内仍按 36x32 显示） */
     ASSET_COUNT
 };
 
@@ -305,8 +317,32 @@ enum {
     ORB_XP     = 0,
     ORB_HEAL   = 1,
     ORB_BOMB   = 2,
-    ORB_PIERCE = 3
+    ORB_PIERCE = 3,
+    ORB_BUFF_FIRE   = 4, /* 火力球：10 秒内所有攻击 +30% */
+    ORB_BUFF_INVULN = 5, /* 无敌球：5 秒内不掉护盾和血量 */
+    ORB_BUFF_HOMING = 6  /* 追踪球：8 秒内所有子弹追踪 */
 };
+
+/* v1.3.6 新增：Boss 每阶段掉落经验 X 的定义。
+   注意：v1.3.5 及之前换阶段时并不掉经验，X 是本次新定义的数值，
+   击败 Boss 时掉落 2X 点经验球。 */
+#define BOSS_PHASE_XP(st) (30 + 10 * ((st) - 1))
+/* v1.3.6 子机伤害系数：所有子机（迷你跟班龙 / 奶龙从者 / 聚焦阵列 /
+   奶龙大舰队）单发伤害 = 原值 x 0.3，统一在 fire_minions() 里乘一次。
+   主炮（auto_fire_main 各皮肤分支，含葡萄紫环绕浮游星弹）与皮肤
+   技能（幻影舰队 / 激光 / 弹幕转化）伤害不受影响。 */
+#define MINION_DMG_MULT 0.3f
+
+/* 草莓（Celeste 机制） */
+#define STRAWBERRY_MAX  4
+typedef struct {
+    float x, y;
+    int   active;
+    int   golden;       /* 1 = 金草莓（价值 5 颗红草莓） */
+    int   carried;      /* 1 = 已吃到，正在携带等待收集 */
+    float carry_timer;  /* 红草莓：携带后无伤倒计时（2 秒即收集） */
+    float bob;          /* 漂浮相位 */
+} Strawberry;
 
 typedef struct {
     int         type;
@@ -341,6 +377,9 @@ typedef struct {
     float pipe_buff;      /* 过柱蓄能剩余秒数 */
     float bomb_after;     /* 符卡余威剩余秒数 */
     float pierce_buff;    /* 捡到穿墙糖弹道具的剩余穿墙秒数 */
+    float fire_buff;      /* v1.3.6 火力球：剩余秒数（攻击 +30%） */
+    float buff_invuln;    /* v1.3.6 无敌球：剩余秒数（不掉盾不掉血） */
+    float homing_buff;    /* v1.3.6 追踪球：剩余秒数（子弹全追踪） */
     int   holding;        /* 1 = 正在长按（供海洋蓝蓄力炮用） */
     float hold_time;      /* 连续按住秒数 */
     float charge_t;       /* 当前蓄力值 0..1.4 秒 */
@@ -609,6 +648,21 @@ typedef struct {
     int       rerolls;
     int       hover_choice;
     int       evo_pity;          /* 超武保底计数 */
+    int       levelups_since_blue; /* v1.3.6 普通升级保底蓝卡计数 */
+    int       levelup_is_pity;     /* v1.3.6 本次升级为保底局（重抽仍保底） */
+
+    /* 草莓（Celeste 机制，v1.3.6） */
+    Strawberry berries[STRAWBERRY_MAX];
+    int       berries_this_stage; /* 本 stage 已刷红草莓数（上限 2） */
+    int       stage_took_hit;     /* 本 stage 是否受过伤（掉盾也算） */
+    int       strawberries;       /* 永久草莓总数（存档） */
+    int       strawberries_earned; /* 累计收集草莓总数（存档，不随商店消费减少） */
+    int       shop_picked_card;   /* 草莓商店已购开局天赋（-1 = 未买） */
+    int       show_shop;          /* 1 = 草莓商店面板打开 */
+    int       show_start_ask;     /* 1 = 开局前询问是否花草莓选天赋 */
+    int       shop_rarity;        /* 商店当前档位（-1 未选，0 普通 1 稀有 2 史诗 3 传说） */
+    int       shop_choices[3];
+    int       shop_choice_count;
 
     /* 成就与奶龙解锁持久化数据 */
     uint32_t  ach_mask;
@@ -683,6 +737,7 @@ extern Game game;
 /* ---------------- 逻辑层（game.c） ---------------- */
 void  game_init(void);
 void  game_start(void);
+void  game_try_start(void); /* 点开局：有草莓且未选开局天赋时先弹询问框 */
 void  game_update(float dt);
 void  game_flap(void);
 void  game_hold_input(int down);
@@ -704,6 +759,13 @@ const char   *game_skin_unlock_hint(int skin);
 void  game_save_progress(void);
 void  game_set_external_tray(int has_tray);
 void  game_set_update_state(int status, int progress, const char *ver, const char *log);
+int   game_xp_need_for_level(int level);
+void  game_shop_toggle(void);
+void  game_shop_close(void);
+void  game_shop_pick_tier(int tier);
+void  game_shop_reroll(void);
+void  game_shop_pick_choice(int slot);
+int   game_shop_tier_price(int tier);
 int   game_collect_inventory(int *icon_ids, int *levels, int *rarities, int max_n);
 void  game_seed_from(unsigned long seed);
 
@@ -716,6 +778,7 @@ int   game_rand_int(int lo, int hi);
 void  game_spawn_particle(float x, float y, float vx, float vy,
                           float life, float size, int color);
 void  game_spawn_orb(float x, float y, int type, int value);
+void  game_spawn_random_buff_orb(float x, float y);
 void  game_spawn_pbullet(float x, float y, float vx, float vy,
                          float r, float dmg, int color, int type,
                          float homing, int pierce, int bounce,
@@ -740,6 +803,7 @@ const char     *rogue_skin_attack_desc(int skin);
 void  rogue_init_build(int skin);
 void  rogue_recalc_build(void);
 void  rogue_roll_levelup_choices(void);
+void  rogue_roll_shop_choices(int rarity);
 void  rogue_roll_boss_card_choices(int is_mini);
 void  rogue_roll_relic_choices(void);
 void  rogue_apply_card(int card_id);
@@ -787,6 +851,8 @@ typedef struct {
     int      total_pipes;
     int      tutorial_seen;
     uint32_t seen_enemies;
+    int      strawberries;   /* v1.3.6 永久草莓总数 */
+    int      strawberries_earned; /* v1.3.6 累计收集草莓总数（成就用，不随消费减少） */
 } SaveData;
 
 int   record_load_all(const char *filename, SaveData *out);

@@ -99,6 +99,13 @@ static double    g_accum     = 0.0;
 static ULONGLONG g_last_tick = 0;
 static int       g_want_quit = 0;
 
+/* 客户区后台缓冲：整帧先在离屏位图拼好再一次性 BitBlt 上屏，
+   避免"先刷底色再贴画面"造成的逐帧闪烁。 */
+static HBITMAP   g_bb        = NULL;
+static HDC       g_bb_dc     = NULL;
+static int       g_bb_w      = 0;
+static int       g_bb_h      = 0;
+
 static int g_view_x = 0, g_view_y = 0, g_view_w = WIN_W, g_view_h = WIN_H;
 
 static const int g_res_ids[ASSET_COUNT] = {
@@ -107,7 +114,8 @@ static const int g_res_ids[ASSET_COUNT] = {
     301,
     401, 402, 403, 404, 405, 406,
     501, 502, 503, 504, 505, 506, 507, 508, 509,
-    510, 511, 512, 513, 514, 515, 516, 517, 518
+    510, 511, 512, 513, 514, 515, 516, 517, 518,
+    519, 520
 };
 
 /* ---------------- Windows Gitee 自动检查与一键覆盖更新 ---------------- */
@@ -596,15 +604,25 @@ static void canvas_destroy(void)
     g_pixels = NULL;
 }
 
+static void bb_release(void)
+{
+    if (g_bb_dc != NULL) { DeleteDC(g_bb_dc); g_bb_dc = NULL; }
+    if (g_bb != NULL)    { DeleteObject(g_bb); g_bb = NULL; }
+    g_bb_w = 0;
+    g_bb_h = 0;
+}
+
 static void present(HWND hwnd)
 {
     PAINTSTRUCT ps;
-    HDC         dc = BeginPaint(hwnd, &ps);
+    HDC         dc;
+    HDC         target;
     RECT        rc;
     BITMAPINFO  bi;
     int         cw, ch, scale_w, scale_h, dw, dh, dx, dy;
     HBRUSH      back;
 
+    dc = BeginPaint(hwnd, &ps);
     GetClientRect(hwnd, &rc);
     cw = rc.right - rc.left;
     ch = rc.bottom - rc.top;
@@ -626,9 +644,31 @@ static void present(HWND hwnd)
     g_view_x = dx; g_view_y = dy;
     g_view_w = dw; g_view_h = dh;
 
-    back = CreateSolidBrush(RGB(6, 19, 53));
-    FillRect(dc, &rc, back);
-    DeleteObject(back);
+    /* 客户区尺寸变化时重建后台缓冲 */
+    if (g_bb_dc == NULL || g_bb_w != cw || g_bb_h != ch) {
+        bb_release();
+        g_bb = CreateCompatibleBitmap(dc, cw, ch);
+        if (g_bb != NULL) {
+            g_bb_dc = CreateCompatibleDC(dc);
+            if (g_bb_dc != NULL) {
+                SelectObject(g_bb_dc, g_bb);
+                g_bb_w = cw;
+                g_bb_h = ch;
+            } else {
+                DeleteObject(g_bb);
+                g_bb = NULL;
+            }
+        }
+    }
+
+    target = (g_bb_dc != NULL) ? g_bb_dc : dc;
+
+    /* 只铺留边（黑边）区域，画面区域由贴图整体覆盖，不再整窗刷底色 */
+    if (dx > 0 || dy > 0) {
+        back = CreateSolidBrush(RGB(6, 19, 53));
+        FillRect(target, &rc, back);
+        DeleteObject(back);
+    }
 
     ZeroMemory(&bi, sizeof(bi));
     bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
@@ -639,10 +679,13 @@ static void present(HWND hwnd)
     bi.bmiHeader.biCompression = BI_RGB;
 
     /* 最近邻放大，保持 100% 锐利像素方块不糊边 */
-    SetStretchBltMode(dc, COLORONCOLOR);
-    StretchDIBits(dc, dx, dy, dw, dh,
+    SetStretchBltMode(target, COLORONCOLOR);
+    StretchDIBits(target, dx, dy, dw, dh,
                   0, 0, WIN_W, WIN_H,
                   g_pixels, &bi, DIB_RGB_COLORS, SRCCOPY);
+
+    if (target != dc)
+        BitBlt(dc, 0, 0, cw, ch, target, 0, 0, SRCCOPY);
 
     EndPaint(hwnd, &ps);
 }
@@ -664,13 +707,26 @@ static void tick(HWND hwnd)
     game_set_focus((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0);
 
     g_accum += dt;
-    while (g_accum >= FRAME_SECONDS) {
-        game_update((float)FRAME_SECONDS);
-        g_accum -= FRAME_SECONDS;
+    /* 逻辑帧固定 60Hz，最多追 3 帧；没有推进逻辑帧就不重绘，
+       避免同一画面被重复刷上百次（这是原来最主要的闪烁来源）。 */
+    {
+        int steps = 0;
+        while (g_accum >= FRAME_SECONDS && steps < 3) {
+            game_update((float)FRAME_SECONDS);
+            g_accum -= FRAME_SECONDS;
+            steps++;
+        }
+        if (g_accum > FRAME_SECONDS * 4) g_accum = 0.0;
+        if (steps == 0) {
+            audio_pump();
+            return;
+        }
     }
 
     render_frame(&g_canvas);
     audio_pump();
+
+    /* WM_PAINT 与 WM_TIMER 都会被系统合并，这里直接请求重绘即可 */
     InvalidateRect(hwnd, NULL, FALSE);
 }
 
@@ -687,6 +743,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg) {
     case WM_CREATE:
         g_last_tick = GetTickCount64();
+        /* 把系统定时器精度提到 1ms，60Hz 节拍才不会因为默认 15.6ms 粒度一抖一抖 */
+        timeBeginPeriod(1);
         SetTimer(hwnd, 1, 1, NULL);
         return 0;
 
@@ -700,6 +758,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_ERASEBKGND:
         return 1;
+
+    case WM_SIZE:
+    case WM_SHOWWINDOW:
+    case WM_ACTIVATE:
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
 
     case WM_KEYDOWN:
         if (lp & (1L << 30)) return 0;
@@ -719,6 +783,35 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 game.roster_tab = (int)(wp - '1');
                 game.roster_page = 0;
                 game.roster_tab_anim = 0.0f;
+            }
+            return 0;
+        }
+
+        /* 开局询问框键盘操作：1 花草莓选天赋（开商店），2 / Esc 直接开始。 */
+        if (game.state == STATE_READY && game.show_start_ask) {
+            if (wp == '1' || wp == VK_NUMPAD1) {
+                game.show_start_ask = 0;
+                game_shop_toggle();
+                sfx_play(SFX_CARD_PICK);
+            } else if (wp == '2' || wp == VK_NUMPAD2 || wp == VK_ESCAPE ||
+                       wp == '0' || wp == VK_NUMPAD0) {
+                game.show_start_ask = 0;
+                sfx_play(SFX_CARD_PICK);
+                game_start();
+            }
+            return 0;
+        }
+
+        /* v1.3.6 草莓商店键盘操作（仅主菜单商店打开时）：1-4 选档位，
+           R 刷新三选一，0 / Esc 关闭商店（不退出游戏）。 */
+        if (game.state == STATE_READY && game.show_shop) {
+            if (wp >= '1' && wp <= '4') {
+                game_shop_pick_tier((int)(wp - '1'));
+            } else if (wp == 'R') {
+                game_shop_reroll();
+            } else if (wp == '0' || wp == VK_NUMPAD0 || wp == VK_ESCAPE) {
+                game_shop_close();
+                sfx_play(SFX_CARD_PICK);
             }
             return 0;
         }
@@ -746,7 +839,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (game.state == STATE_PLAY) {
                 game_hold_input(1);
             } else if (game.state == STATE_READY && game.ui_input_lock <= 0.0f) {
-                game_start();
+                game_try_start();
             } else if (game.state == STATE_OVER && game.ui_input_lock <= 0.0f) {
                 game_start();
             }
@@ -759,6 +852,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case 'S':
             if (game.state == STATE_READY)
                 game_open_roster(0);
+            return 0;
+        case 'C':
+            if (game.state == STATE_READY) {
+                game_shop_toggle();
+                sfx_play(SFX_CARD_PICK);
+            }
             return 0;
         case 'R':
             if (game.state == STATE_OVER && game.ui_input_lock <= 0.0f) game_start();
@@ -819,6 +918,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_DESTROY:
         KillTimer(hwnd, 1);
+        timeEndPeriod(1);
+        bb_release();
         PostQuitMessage(0);
         return 0;
     }
@@ -847,6 +948,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     game.total_pipes      = sd.total_pipes;
     game.tutorial_seen    = sd.tutorial_seen;
     game.seen_enemies     = sd.seen_enemies;
+    game.strawberries     = sd.strawberries;
+    game.strawberries_earned = sd.strawberries_earned;
 
     if (assets_load_all() != ASSET_COUNT) {
         MessageBoxW(NULL, L"Missing textures.", L"Flappy Reload", MB_ICONERROR);

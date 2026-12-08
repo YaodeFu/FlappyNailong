@@ -657,6 +657,44 @@ static void draw_enemies(Canvas *c, int sx, int sy)
     }
 }
 
+/* v1.3.6 草莓绘制：用 Celeste 原作贴图（红 16x16，金 180x160）。
+   显示大小固定与贴图文件尺寸无关：红 32x32，金 36x32（按贴图长宽比）。
+   贴图缺失时用像素占位（明确标记，非原作图）。 */
+static void draw_strawberries(Canvas *c, int sx, int sy)
+{
+    int i;
+    for (i = 0; i < STRAWBERRY_MAX; i++) {
+        Strawberry *b = &game.berries[i];
+        int bx, by, dw, dh;
+        const Sprite *sp;
+        if (!b->active) continue;
+        bx = snap2((int)b->x + sx);
+        by = snap2((int)b->y + sy);
+        if (!b->carried)
+            by += (int)(3.0f * (float)sin((double)b->bob));
+        sp = asset(b->golden ? ASSET_STRAWBERRY_GOLD : ASSET_STRAWBERRY);
+        dw = b->golden ? 36 : 32;
+        dh = 32;
+        if (sp != NULL && sp->w > 0 && sp->h > 0) {
+            int pulse = b->golden ? (int)(2.0f * (float)sin((double)(game.time * 5.0f))) : 0;
+            canvas_draw_sprite_scaled(c, sp, bx - dw / 2, by - dh / 2, dw, dh);
+            if (b->golden)
+                px_ring(c, bx, by, 20 + pulse, 2, RGBA(255, 233, 51, 160));
+        } else {
+            /* TODO_STRAWBERRY_SPRITE：贴图缺失时的临时像素占位（非原作图） */
+            canvas_fill_rect(c, bx - 8, by - 6, 16, 14, b->golden ? 0xFFDEC02Au : 0xFFDE2A2Au);
+            canvas_fill_rect(c, bx - 4, by - 10, 8, 4, 0xFF6ABE30u);
+            canvas_fill_rect(c, bx - 2, by - 2, 4, 4, P3R_WHITE);
+        }
+        if (b->carried && !b->golden) {
+            /* 红草莓 2 秒收集倒计时条 */
+            int bw = (int)(24.0f * clamp01(b->carry_timer / 2.0f));
+            canvas_fill_rect(c, bx - 12, by - dh / 2 - 8, 24, 4, P3R_NAVY);
+            if (bw > 0) canvas_fill_rect(c, bx - 12, by - dh / 2 - 8, bw, 4, 0xFFFF5F42u);
+        }
+    }
+}
+
 static void draw_orbs_and_bolts(Canvas *c, int sx, int sy)
 {
     int i;
@@ -683,11 +721,30 @@ static void draw_orbs_and_bolts(Canvas *c, int sx, int sy)
             canvas_fill_rect(c, ox - 2, oy - 8, 4, 16, 0xFFC06BFFu);
             canvas_fill_rect(c, ox - 6, oy - 6, 12, 12, P3R_CYAN);
             canvas_fill_rect(c, ox - 2, oy - 2, 4, 4, P3R_WHITE);
+        } else if (o->type == ORB_BUFF_FIRE) {
+            /* v1.3.6 火力球：橙红火焰十字 + 金心 */
+            px_ring(c, ox, oy, 12, 2, RGBA(255, 140, 26, 200));
+            canvas_fill_rect(c, ox - 8, oy - 2, 16, 4, 0xFFFF8C1Au);
+            canvas_fill_rect(c, ox - 2, oy - 8, 4, 16, 0xFFFF8C1Au);
+            canvas_fill_rect(c, ox - 4, oy - 4, 8, 8, P3R_YELLOW);
+            canvas_fill_rect(c, ox - 2, oy - 2, 4, 4, P3R_WHITE);
+        } else if (o->type == ORB_BUFF_INVULN) {
+            /* v1.3.6 无敌球：金白护盾环 */
+            px_ring(c, ox, oy, 13, 3, RGBA(255, 233, 168, 220));
+            canvas_fill_rect(c, ox - 7, oy - 7, 14, 14, 0xFFFFE9A8u);
+            canvas_fill_rect(c, ox - 3, oy - 3, 6, 6, P3R_WHITE);
+        } else if (o->type == ORB_BUFF_HOMING) {
+            /* v1.3.6 追踪球：绿瞄准环 + 靶心 */
+            px_ring(c, ox, oy, 13, 2, RGBA(55, 224, 138, 220));
+            canvas_fill_rect(c, ox - 9, oy - 2, 18, 4, 0xFF37E08Au);
+            canvas_fill_rect(c, ox - 2, oy - 9, 4, 18, 0xFF37E08Au);
+            canvas_fill_rect(c, ox - 3, oy - 3, 6, 6, P3R_WHITE);
         } else {
             canvas_fill_rect(c, ox - 6, oy - 6, 12, 12, P3R_YELLOW);
             canvas_fill_rect(c, ox - 2, oy - 2, 4, 4, P3R_WHITE);
         }
     }
+    draw_strawberries(c, sx, sy);
 
     /* #10 5 段高频分叉像素雷链（由 vfx 引擎渲染） */
     vfx_draw_bolts(c, sx, sy);
@@ -1038,6 +1095,12 @@ static void draw_hud(Canvas *c)
     snprintf(buf, sizeof(buf), "%d", (int)(game.score_disp + 0.5f));
     draw_5x7_italic(c, buf, WIN_W - 46 + hud_slide - width5x7(buf, 3), 14, 3, P3R_WHITE, P3R_SHADOW);
 
+    /* v1.3.6 永久草莓计数（右上方面板第二行） */
+    if (game.strawberries > 0) {
+        snprintf(buf, sizeof(buf), "草莓 x%d", game.strawberries);
+        draw_px_text(c, buf, WIN_W - 186 + hud_slide, 34, 1, 1, 0, 0xFFFF5F42u, 0u);
+    }
+
     /* 穿墙糖弹 Buff / 奶龙主动技状态条（左下角贴地显示，与顶部 Boss 血条/横幅零重叠） */
     if (game.state == STATE_PLAY) {
         int st_y = SKY_H - 30;
@@ -1048,6 +1111,37 @@ static void draw_hud(Canvas *c)
             canvas_fill_rect(c, 20, st_y + 18, 110, 4, 0xFF281A58u);
             if (pw > 0) canvas_fill_rect(c, 20, st_y + 18, pw, 4, 0xFFC06BFFu);
             snprintf(buf, sizeof(buf), "穿墙弹 %.1fs", game.bird.pierce_buff);
+            draw_px_text(c, buf, 20, st_y + 2, 1, 1, 0, P3R_ICE, 0u);
+            st_y -= 28;
+        }
+        /* v1.3.6 Buff 球状态条（与穿墙条同格式，向上叠加） */
+        if (game.bird.fire_buff > 0.0f) {
+            int pw = (int)(110.0f * clamp01(game.bird.fire_buff / 10.0f));
+            px_skew_rect(c, 8, st_y, 144, 24, 6, RGBA(24, 14, 58, 224));
+            px_skew_rect(c, 8, st_y, 6, 24, 6, 0xFFFF8C1Au);
+            canvas_fill_rect(c, 20, st_y + 18, 110, 4, 0xFF281A58u);
+            if (pw > 0) canvas_fill_rect(c, 20, st_y + 18, pw, 4, 0xFFFF8C1Au);
+            snprintf(buf, sizeof(buf), "火力强化 %.1fs", game.bird.fire_buff);
+            draw_px_text(c, buf, 20, st_y + 2, 1, 1, 0, P3R_ICE, 0u);
+            st_y -= 28;
+        }
+        if (game.bird.buff_invuln > 0.0f) {
+            int pw = (int)(110.0f * clamp01(game.bird.buff_invuln / 5.0f));
+            px_skew_rect(c, 8, st_y, 144, 24, 6, RGBA(24, 14, 58, 224));
+            px_skew_rect(c, 8, st_y, 6, 24, 6, 0xFFFFE9A8u);
+            canvas_fill_rect(c, 20, st_y + 18, 110, 4, 0xFF281A58u);
+            if (pw > 0) canvas_fill_rect(c, 20, st_y + 18, pw, 4, 0xFFFFE9A8u);
+            snprintf(buf, sizeof(buf), "无敌护盾 %.1fs", game.bird.buff_invuln);
+            draw_px_text(c, buf, 20, st_y + 2, 1, 1, 0, P3R_ICE, 0u);
+            st_y -= 28;
+        }
+        if (game.bird.homing_buff > 0.0f) {
+            int pw = (int)(110.0f * clamp01(game.bird.homing_buff / 8.0f));
+            px_skew_rect(c, 8, st_y, 144, 24, 6, RGBA(24, 14, 58, 224));
+            px_skew_rect(c, 8, st_y, 6, 24, 6, 0xFF37E08Au);
+            canvas_fill_rect(c, 20, st_y + 18, 110, 4, 0xFF281A58u);
+            if (pw > 0) canvas_fill_rect(c, 20, st_y + 18, pw, 4, 0xFF37E08Au);
+            snprintf(buf, sizeof(buf), "追踪弹药 %.1fs", game.bird.homing_buff);
             draw_px_text(c, buf, 20, st_y + 2, 1, 1, 0, P3R_ICE, 0u);
             st_y -= 28;
         }
@@ -1287,7 +1381,7 @@ int render_ui_hit_test(int canvas_x, int canvas_y)
 
     if (game.state == STATE_READY) {
         if (game.show_tutorial) {
-            if (hit_rect(canvas_x, canvas_y, 74, 488, 332, 52))
+            if (hit_rect(canvas_x, canvas_y, 74, 548, 326, 52))
                 return UI_HIT_TUTORIAL_OK;
             return UI_HIT_NONE;
         }
@@ -1298,12 +1392,39 @@ int render_ui_hit_test(int canvas_x, int canvas_y)
                 return UI_HIT_UPDATE_CLOSE;
             return UI_HIT_NONE;
         }
+        /* 开局询问框打开时只认框里的两个按钮，点框外无反应 */
+        if (game.show_start_ask) {
+            if (hit_rect(canvas_x, canvas_y, 56, 396, 180, 52))
+                return UI_HIT_ASK_SHOP;
+            if (hit_rect(canvas_x, canvas_y, 244, 396, 180, 52))
+                return UI_HIT_ASK_START;
+            return UI_HIT_NONE;
+        }
+        /* v1.3.6 草莓商店：面板打开时只认面板内的按钮，点面板外无反应 */
+        if (game.show_shop) {
+            int ti, pi;
+            if (hit_rect(canvas_x, canvas_y, 252, 540, 180, 44))
+                return UI_HIT_SHOP_CLOSE;
+            if (hit_rect(canvas_x, canvas_y, 48, 540, 180, 44))
+                return UI_HIT_SHOP_REROLL;
+            for (ti = 0; ti < 4; ti++) {
+                if (hit_rect(canvas_x, canvas_y, 48, 216 + ti * 56, 384, 48))
+                    return UI_HIT_SHOP_TIER_BASE + ti;
+            }
+            for (pi = 0; pi < 3; pi++) {
+                if (hit_rect(canvas_x, canvas_y, 48 + pi * 128, 448, 120, 72))
+                    return UI_HIT_SHOP_PICK_BASE + pi;
+            }
+            return UI_HIT_NONE;
+        }
         if (hit_rect(canvas_x, canvas_y, 12, 12, 136, 30))
             return UI_HIT_UPDATE;
         if (hit_rect(canvas_x, canvas_y, 34, 536, 412, 58))
             return UI_HIT_START;
         if (hit_rect(canvas_x, canvas_y, 44, 608, 392, 48))
             return UI_HIT_ROSTER;
+        if (hit_rect(canvas_x, canvas_y, 44, 664, 392, 40))
+            return UI_HIT_SHOP;
         return UI_HIT_NONE;
     }
 
@@ -1348,6 +1469,77 @@ int render_ui_hit_test(int canvas_x, int canvas_y)
 
 /* ---------------- P3R 精致动态待机主菜单 ---------------- */
 
+/* v1.3.6 草莓商店面板：花草莓买开局天赋（每局最多一个）。
+   档位：1 草莓普通 / 2 稀有 / 4 史诗 / 8 传说；刷新三选一每次 1 草莓。
+   布局与 render_ui_hit_test 里的命中矩形必须一一对应。 */
+static void draw_shop_overlay(Canvas *c)
+{
+    static const char *tier_names[4] = { "普通", "稀有", "史诗", "传说" };
+    char buf[64];
+    int i, j;
+
+    canvas_fill_rect(c, 0, 0, WIN_W, WIN_H, RGBA(3, 10, 30, 200));
+
+    px_skew_rect(c, 24, 102, WIN_W - 56, 512, 14, P3R_SHADOW);
+    px_skew_rect(c, 30, 96, WIN_W - 56, 512, 14, P3R_NAVY);
+    px_skew_border(c, 30, 96, WIN_W - 56, 512, 14, 4, P3R_CYAN);
+
+    px_skew_rect(c, 22, 110, 320, 42, 12, P3R_WHITE);
+    px_skew_rect(c, 22, 110, 12, 42, 12, P3R_CRIMSON);
+    draw_px_text(c, "草莓商店 · 开局天赋", 48, 123, 1, 1, 1, P3R_NAVY, 0u);
+
+    snprintf(buf, sizeof(buf), "拥有草莓 %d 颗（永久计数）", game.strawberries);
+    draw_px_text(c, buf, 56, 168, 1, 1, 0, P3R_ICE, 0u);
+    if (game.shop_picked_card >= 0) {
+        snprintf(buf, sizeof(buf), "已选：%s，开局生效",
+                 rogue_card_def(game.shop_picked_card)->name);
+        draw_px_text(c, buf, 56, 192, 1, 1, 0, P3R_YELLOW, 0u);
+    } else {
+        draw_px_text(c, "每局开局最多带一个天赋", 56, 192, 1, 1, 0, P3R_ICE, 0u);
+    }
+
+    for (i = 0; i < 4; i++) {
+        int y = 216 + i * 56;
+        int price = game_shop_tier_price(i);
+        uint32_t rc = rogue_rarity_color(i);
+        int afford = (game.strawberries >= price);
+        int sel = (game.shop_rarity == i);
+        px_skew_rect(c, 48, y, 384, 48, 10, sel ? P3R_WHITE : P3R_NAVY_MID);
+        px_skew_rect(c, 48, y, 8, 48, 10, rc);
+        if (sel)
+            px_skew_border(c, 48, y, 384, 48, 10, 2, P3R_YELLOW);
+        snprintf(buf, sizeof(buf), "%d 草莓 · %s天赋 三选一%s",
+                 price, tier_names[i], afford ? "" : "（不够）");
+        draw_px_text(c, buf, 68, y + 10, 1, 1, 0,
+                     sel ? P3R_NAVY : (afford ? rc : P3R_DIM), 0u);
+        draw_px_text(c, "点此开出三选一", 68, y + 30, 1, 0, 0,
+                     sel ? P3R_NAVY : P3R_ICE, 0u);
+    }
+
+    if (game.shop_choice_count > 0) {
+        draw_px_text(c, "三选一（点一张带入开局）", 56, 428, 1, 0, 0, P3R_ICE, 0u);
+        for (j = 0; j < game.shop_choice_count; j++) {
+            const CardDef *cd = rogue_card_def(game.shop_choices[j]);
+            int x = 48 + j * 128;
+            uint32_t rc = rogue_rarity_color(cd->rarity);
+            px_skew_rect(c, x, 448, 120, 72, 10, P3R_NAVY_MID);
+            px_skew_border(c, x, 448, 120, 72, 10, 2, rc);
+            draw_px_text(c, cd->name, x + 8, 458, 1, 0, 0, P3R_WHITE, 0u);
+            snprintf(buf, sizeof(buf), "%s · %s",
+                     rogue_rarity_name(cd->rarity), rogue_tag_name(cd->tag));
+            draw_px_text(c, buf, x + 8, 486, 1, 0, 0, rc, 0u);
+        }
+    }
+
+    draw_p3r_button(c, 48, 540, 180, 44, 10, UI_HIT_SHOP_REROLL,
+                    P3R_NAVY_MID, P3R_CYAN, P3R_YELLOW,
+                    "刷新(1草莓)", P3R_YELLOW, 0);
+    draw_p3r_button(c, 252, 540, 180, 44, 10, UI_HIT_SHOP_CLOSE,
+                    P3R_NAVY_MID, P3R_DIM, P3R_CYAN,
+                    "关闭", P3R_WHITE, 0);
+    draw_px_text(c, "1草莓=普通 2=稀有 4=史诗 8=传说", 56, 594, 1, 0, 0, P3R_ICE, 0u);
+}
+
 static void draw_ready(Canvas *c)
 {
     char buf[64];
@@ -1380,6 +1572,17 @@ static void draw_ready(Canvas *c)
     draw_px_moon(c, WIN_W - 34, 28 + top_y / 2, 16, 3);
     snprintf(buf, sizeof(buf), "BEST %d", game.best);
     draw_5x7_italic(c, buf, WIN_W - 64 - width5x7(buf, 2), 18 + top_y / 2, 2, P3R_YELLOW, P3R_SHADOW);
+
+    /* 主页右上角：草莓图标 + 计数（图标在左，数字右对齐到屏幕边缘） */
+    {
+        const Sprite *sp = asset(ASSET_STRAWBERRY);
+        snprintf(buf, sizeof(buf), "x%d", game.strawberries);
+        if (sp != NULL && sp->w > 0 && sp->h > 0)
+            canvas_draw_sprite_scaled(c, sp, WIN_W - 108, 48 + top_y / 2, 28, 28);
+        else
+            canvas_fill_rect(c, WIN_W - 108, 48 + top_y / 2, 28, 28, 0xFFDE2A2Au);
+        draw_5x7_italic(c, buf, WIN_W - 16 - width5x7(buf, 2), 56 + top_y / 2, 2, P3R_WHITE, P3R_SHADOW);
+    }
 
     /* 左上角紧凑版本/更新入口（有新版本时金红高亮提示） */
     {
@@ -1446,15 +1649,41 @@ static void draw_ready(Canvas *c)
                         buf, P3R_WHITE, 0);
     }
 
+    /* v1.3.6 按钮 3：草莓商店（C 键也可打开；数量见右上角草莓图标） */
+    {
+        int bx = 44 + (int)((1.0f - t_btn2) * 320.0f);
+        draw_p3r_button(c, bx, 664, 392, 40, 12, UI_HIT_SHOP,
+                        P3R_NAVY, P3R_CRIMSON, P3R_CYAN,
+                        "草莓商店", P3R_WHITE, 0);
+    }
+
+    /* 开局询问：是否花草莓选一个开局天赋 */
+    if (game.show_start_ask) {
+        canvas_fill_rect(c, 0, 0, WIN_W, WIN_H, RGBA(3, 10, 30, 200));
+        px_skew_rect(c, 40, 276, 400, 196, 14, P3R_SHADOW);
+        px_skew_rect(c, 46, 270, 400, 196, 14, P3R_NAVY);
+        px_skew_border(c, 46, 270, 400, 196, 14, 4, P3R_CYAN);
+        draw_px_text(c, "开局前 · 草莓天赋", 70, 292, 1, 1, 1, P3R_YELLOW, 0u);
+        snprintf(buf, sizeof(buf), "拥有草莓 %d 颗，要花草莓选一个开局天赋吗？", game.strawberries);
+        draw_px_text(c, buf, 70, 330, 1, 0, 0, P3R_WHITE, 0u);
+        draw_px_text(c, "每局最多带一个（1/2/4/8 颗）", 70, 358, 1, 0, 0, P3R_ICE, 0u);
+        draw_p3r_button(c, 56, 396, 180, 52, 12, UI_HIT_ASK_SHOP,
+                        P3R_NAVY_MID, P3R_CRIMSON, P3R_YELLOW,
+                        "花草莓选天赋", P3R_YELLOW, 0);
+        draw_p3r_button(c, 244, 396, 180, 52, 12, UI_HIT_ASK_START,
+                        P3R_NAVY_MID, P3R_CYAN, P3R_YELLOW,
+                        "直接开始", P3R_WHITE, 0);
+    }
+
     /* 首次点击开始游戏：弹出操作说明提示框 */
     if (game.show_tutorial) {
         float e = ease_out_back(game.tutorial_anim);
         int dy = (int)((1.0f - e) * 140.0f);
         canvas_fill_rect(c, 0, 0, WIN_W, WIN_H, RGBA(3, 10, 30, 200));
 
-        px_skew_rect(c, 24, 158 + dy, WIN_W - 56, 404, 14, P3R_SHADOW);
-        px_skew_rect(c, 30, 152 + dy, WIN_W - 56, 404, 14, P3R_NAVY);
-        px_skew_border(c, 30, 152 + dy, WIN_W - 56, 404, 14, 4, P3R_CYAN);
+        px_skew_rect(c, 24, 158 + dy, WIN_W - 56, 472, 14, P3R_SHADOW);
+        px_skew_rect(c, 30, 152 + dy, WIN_W - 56, 472, 14, P3R_NAVY);
+        px_skew_border(c, 30, 152 + dy, WIN_W - 56, 472, 14, 4, P3R_CYAN);
 
         px_skew_rect(c, 22, 166 + dy, 320, 42, 12, P3R_WHITE);
         px_skew_rect(c, 22, 166 + dy, 12, 42, 12, P3R_YELLOW);
@@ -1476,7 +1705,14 @@ static void draw_ready(Canvas *c)
         draw_px_text(c, "【特色攻击与道具】", 68, 398 + dy, 1, 1, 0, P3R_MINT, 0u);
         draw_px_text(c, "蓝龙长按蓄力、绿龙下坠撞杀、紫晶穿墙", 68, 424 + dy, 1, 0, 0, P3R_WHITE, 0u);
 
-        draw_p3r_button(c, 74, 488 + dy, 326, 52, 12, UI_HIT_TUTORIAL_OK,
+        /* v1.3.6 第 4 张卡片：草莓规则 */
+        px_skew_rect(c, 48, 468 + dy, WIN_W - 104, 68, 10, P3R_NAVY_MID);
+        px_skew_rect(c, 48, 468 + dy, 8, 68, 10, P3R_CRIMSON);
+        draw_px_text(c, "【草莓】", 68, 478 + dy, 1, 1, 0, 0xFFFF5F42u, 0u);
+        draw_px_text(c, "红草莓：吃后保持 2 秒无伤收集", 68, 504 + dy, 1, 0, 0, P3R_WHITE, 0u);
+        draw_px_text(c, "金草莓：整关无伤 +5，掉盾也算受伤", 68, 524 + dy, 1, 0, 0, P3R_WHITE, 0u);
+
+        draw_p3r_button(c, 74, 548 + dy, 326, 52, 12, UI_HIT_TUTORIAL_OK,
                         P3R_COBALT, P3R_YELLOW, P3R_YELLOW,
                         "我知道了 · 出发", P3R_YELLOW, 0);
     }
@@ -1548,6 +1784,10 @@ static void draw_ready(Canvas *c)
                         P3R_NAVY_MID, P3R_DIM, P3R_CYAN,
                         "关闭", P3R_WHITE, 0);
     }
+
+    /* v1.3.6 草莓商店面板（画在更新弹窗之上） */
+    if (game.show_shop)
+        draw_shop_overlay(c);
 }
 
 /* ---------------- P3R 获得奖励前置演出动画（防误触过场） ---------------- */
@@ -1945,6 +2185,24 @@ static void draw_drop_orb_preview(Canvas *c, int orb_type, int cx, int cy)
         canvas_fill_rect(c, cx - 12, cy - 12, 24, 24, P3R_YELLOW);
         px_ring(c, cx, cy, 14, 2, P3R_WHITE);
         canvas_fill_rect(c, cx - 4, cy - 4, 8, 8, P3R_NAVY);
+    } else if (orb_type == ORB_BUFF_FIRE) {
+        /* v1.3.6 火力球：10 秒内所有攻击 +30% */
+        px_ring(c, cx, cy, 14, 2, 0xFFFF8C1Au);
+        canvas_fill_rect(c, cx - 12, cy - 4, 24, 8, 0xFFFF8C1Au);
+        canvas_fill_rect(c, cx - 4, cy - 12, 8, 24, 0xFFFF8C1Au);
+        canvas_fill_rect(c, cx - 6, cy - 6, 12, 12, P3R_YELLOW);
+        canvas_fill_rect(c, cx - 3, cy - 3, 6, 6, P3R_WHITE);
+    } else if (orb_type == ORB_BUFF_INVULN) {
+        /* v1.3.6 无敌球：5 秒内不掉护盾和血量 */
+        px_ring(c, cx, cy, 15, 3, 0xFFFFE9A8u);
+        canvas_fill_rect(c, cx - 10, cy - 10, 20, 20, 0xFFFFE9A8u);
+        canvas_fill_rect(c, cx - 5, cy - 5, 10, 10, P3R_WHITE);
+    } else if (orb_type == ORB_BUFF_HOMING) {
+        /* v1.3.6 追踪球：8 秒内所有子弹追踪 */
+        px_ring(c, cx, cy, 15, 2, 0xFF37E08Au);
+        canvas_fill_rect(c, cx - 14, cy - 3, 28, 6, 0xFF37E08Au);
+        canvas_fill_rect(c, cx - 3, cy - 14, 6, 28, 0xFF37E08Au);
+        canvas_fill_rect(c, cx - 4, cy - 4, 8, 8, P3R_WHITE);
     } else {
         px_ring(c, cx, cy, 15, 2, 0xFFC06BFFu);
         canvas_fill_rect(c, cx - 12, cy - 4, 24, 8, 0xFFC06BFFu);
@@ -1956,14 +2214,18 @@ static void draw_drop_orb_preview(Canvas *c, int orb_type, int cx, int cy)
 
 static void draw_roster(Canvas *c)
 {
-    static const char *drop_names[4] = {
-        "经验糖豆", "甜蜜红心", "符卡核心", "穿墙糖弹"
+    static const char *drop_names[7] = {
+        "经验糖豆", "甜蜜红心", "符卡核心", "穿墙糖弹",
+        "火力球", "无敌球", "追踪球"
     };
-    static const char *drop_descs[4] = {
+    static const char *drop_descs[7] = {
         "击败小怪掉落，吸收积累升级经验值",
         "小怪概率掉落，立即回复 1 点生命值",
         "珍稀掉落道具，立即补充 1 格主动技能",
-        "拾取后12秒内所有子弹无视管道穿墙(可叠)"
+        "拾取后12秒内所有子弹无视管道穿墙(可叠)",
+        "拾取后 10 秒内所有攻击提高 30%",
+        "拾取后 5 秒内不掉护盾和血量",
+        "拾取后 8 秒内所有子弹自动追踪"
     };
     char buf[64];
     int i, max_p = 0;
@@ -2138,8 +2400,8 @@ static void draw_roster(Canvas *c)
             draw_px_text(c, dex->desc, rx + 96, ry + 62, 1, 0, 0, P3R_ICE, 0u);
         }
     } else if (game.roster_tab == 2) {
-        /* Tab 2：66 项全道具图鉴（4掉落道具 + 8Boss遗物 + 54升级卡，每页5张，共14页） */
-        int total_items = 4 + RELIC_COUNT + CARD_COUNT;
+        /* Tab 2：79 项全道具图鉴（7掉落道具 + 8Boss遗物 + 64升级卡，每页5张，共16页） */
+        int total_items = 7 + RELIC_COUNT + CARD_COUNT;
         int base = game.roster_page * 5;
         max_p = (total_items - 1) / 5;
         for (i = 0; i < 5; i++) {
@@ -2153,7 +2415,7 @@ static void draw_roster(Canvas *c)
             rw = WIN_W - 52;
             rh = 76;
 
-            if (idx < 4) {
+            if (idx < 7) {
                 /* 局内掉落道具 */
                 uint32_t acc = (idx == ORB_PIERCE) ? 0xFFC06BFFu :
                                ((idx == ORB_HEAL) ? P3R_CRIMSON :
@@ -2169,9 +2431,9 @@ static void draw_roster(Canvas *c)
                 draw_px_text_center(c, "局内道具", rx + rw - 92, 76, ry + 10, 1, 0, 0, P3R_YELLOW, 0u);
                 canvas_fill_rect(c, rx + 82, ry + 34, rw - 98, 2, acc);
                 draw_px_text(c, drop_descs[idx], rx + 82, ry + 44, 1, 0, 0, P3R_ICE, 0u);
-            } else if (idx < 4 + RELIC_COUNT) {
+            } else if (idx < 7 + RELIC_COUNT) {
                 /* Boss 遗物 */
-                const RelicDef *rd = rogue_relic_def(idx - 4);
+                const RelicDef *rd = rogue_relic_def(idx - 7);
                 px_skew_rect(c, rx - 4, ry + 4, rw, rh, 10, P3R_SHADOW);
                 px_skew_rect(c, rx, ry, rw, rh, 10, P3R_NAVY);
                 px_skew_rect(c, rx, ry, 72, rh, 10, 0xFFFFF2B0u);
@@ -2185,7 +2447,7 @@ static void draw_roster(Canvas *c)
                 draw_px_text(c, rd->desc, rx + 82, ry + 44, 1, 0, 0, P3R_WHITE, 0u);
             } else {
                 /* 54 张升级卡牌 */
-                const CardDef *cd = rogue_card_def(idx - 4 - RELIC_COUNT);
+                const CardDef *cd = rogue_card_def(idx - 7 - RELIC_COUNT);
                 uint32_t rc = rogue_rarity_color(cd->rarity);
                 px_skew_rect(c, rx - 4, ry + 4, rw, rh, 10, P3R_SHADOW);
                 px_skew_rect(c, rx, ry, rw, rh, 10, P3R_NAVY);
@@ -2202,13 +2464,19 @@ static void draw_roster(Canvas *c)
             }
         }
     } else {
-        /* Tab 3：成就系统列表（每页 5 条，共 2 页 = 10 项成就） */
+        /* Tab 3：成就系统列表（每页 5 条，共 3 页 = 12 项成就） */
         int base = game.roster_page * 5;
         max_p = (ACH_COUNT - 1) / 5;
         for (i = 0; i < 5; i++) {
             int aid = base + i;
-            const AchDef *ad = game_ach_def(aid);
-            int done = game_ach_unlocked(aid);
+            const AchDef *ad;
+            int done;
+            /* 成就只有 12 个，第 3 页只剩 2 条，超出的格子留空。
+               原先 game_ach_def 会把越界 id 钳回第 0 项，导致第 13-15 格
+               重复显示“初露锋芒”。 */
+            if (aid >= ACH_COUNT) continue;
+            ad = game_ach_def(aid);
+            done = game_ach_unlocked(aid);
             float ci = ease_out_back(anim_prog(game.roster_tab_anim, 0.06f * (float)i, 0.50f));
             int rx = 24 + (int)((1.0f - ci) * 320.0f);
             int ry = 148 + i * 84;
@@ -2310,6 +2578,10 @@ void render_frame(void *opaque)
         sx = (int)((game_rand01() - 0.5f) * game.shake * 2.0f);
         sy = (int)((game_rand01() - 0.5f) * game.shake * 2.0f);
     }
+
+    /* 屏幕震动时整幅素材会平移，先铺底色避免边缘露出上一帧残留 */
+    if (sx != 0 || sy != 0)
+        canvas_fill_rect(c, 0, 0, WIN_W, WIN_H, RGBA(6, 19, 53, 255));
 
     draw_background(c, sx, sy);
     vfx_draw_ambient_bg(c, sx, sy);

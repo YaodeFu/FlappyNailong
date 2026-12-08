@@ -97,30 +97,30 @@ static const CardDef g_cards[CARD_COUNT] = {
     { CARD_REVIVE_HEART,  "不死糖心",   "濒死复活回2血清弹",
       RARITY_LEGEND, TAG_DEFENSE, 1, -1, 0, -1, 0 },
 
-    /* ===== 12 张前期普通微调卡 ===== */
-    { CARD_BASIC_ROF,       "轻快扳机",   "自动射速微升 +7%",
+    /* ===== 12 张前期普通微调卡（v1.3.6 数值上调，帮前期渡过第一个小首领） ===== */
+    { CARD_BASIC_ROF,       "轻快扳机",   "自动射速微升 +12%",
       RARITY_COMMON, TAG_FIRE,    5, -1, 0, -1, 0 },
-    { CARD_BASIC_DMG,       "浓缩糖芯",   "基础伤害微升 +9%",
+    { CARD_BASIC_DMG,       "浓缩糖芯",   "基础伤害微升 +14%",
       RARITY_COMMON, TAG_FIRE,    5, -1, 0, -1, 0 },
-    { CARD_BASIC_BULLET,    "膨化糖弹",   "子弹体积略大 +10%",
+    { CARD_BASIC_BULLET,    "膨化糖弹",   "子弹体积略大 +15%",
       RARITY_COMMON, TAG_FIRE,    4, -1, 0, -1, 0 },
-    { CARD_BASIC_XP,        "甜味学徒",   "经验获取微升 +8%",
+    { CARD_BASIC_XP,        "甜味学徒",   "经验获取微升 +13%",
       RARITY_COMMON, TAG_DEFENSE, 4, -1, 0, -1, 0 },
-    { CARD_BASIC_SCORE,     "星光徽章",   "得分加成微升 +12%",
+    { CARD_BASIC_SCORE,     "星光徽章",   "得分加成微升 +18%",
       RARITY_COMMON, TAG_GRAZE,   4, -1, 0, -1, 0 },
-    { CARD_BASIC_CHARGE,    "魔力蓄电",   "符卡充能效率 +15%",
+    { CARD_BASIC_CHARGE,    "魔力蓄电",   "符卡充能效率 +20%",
       RARITY_COMMON, TAG_BOMB,    4, -1, 0, -1, 0 },
-    { CARD_BASIC_GRAZE,     "气流感知",   "擦弹圈+4 收益+8%",
+    { CARD_BASIC_GRAZE,     "气流感知",   "擦弹圈+6 收益+13%",
       RARITY_COMMON, TAG_GRAZE,   4, -1, 0, -1, 0 },
-    { CARD_BASIC_MAGNET,    "微弱磁环",   "经验吸附小幅 +26",
+    { CARD_BASIC_MAGNET,    "微弱磁环",   "经验吸附小幅 +40",
       RARITY_COMMON, TAG_DEFENSE, 4, -1, 0, -1, 0 },
-    { CARD_BASIC_INVULN,    "缓冲糖膜",   "受伤无敌延长0.18秒",
+    { CARD_BASIC_INVULN,    "缓冲糖膜",   "受伤无敌延长0.28秒",
       RARITY_COMMON, TAG_DEFENSE, 4, -1, 0, -1, 0 },
-    { CARD_BASIC_HEAL_DROP, "幸运糖袋",   "小怪掉血概率 +3%",
+    { CARD_BASIC_HEAL_DROP, "幸运糖袋",   "小怪掉血概率 +5%",
       RARITY_COMMON, TAG_DEFENSE, 3, -1, 0, -1, 0 },
-    { CARD_BASIC_PIPE_SPD,  "顺风羽梢",   "过柱增伤微升 +6%",
+    { CARD_BASIC_PIPE_SPD,  "顺风羽梢",   "过柱增伤微升 +10%",
       RARITY_COMMON, TAG_FLAP,    4, -1, 0, -1, 0 },
-    { CARD_BASIC_GRAV,      "蓬松羽绒",   "下落重力微降 4%",
+    { CARD_BASIC_GRAV,      "蓬松羽绒",   "下落重力微降 6%",
       RARITY_COMMON, TAG_FLAP,    4, -1, 0, -1, 0 },
 
     /* ===== 10 张中期过渡卡（8~20 级升级池主力） ===== */
@@ -340,14 +340,14 @@ void rogue_recalc_build(void)
     /* 1. 弹幕狂潮 + 基础微调 */
     b->ways         = 1 + b->card_lv[CARD_MULTI_SHOT] + b->card_lv[CARD_MID_WAYS];
     rate_mult      *= 1.0f + 0.18f * (float)b->card_lv[CARD_RAPID_FIRE]
-                           + 0.07f * (float)b->card_lv[CARD_BASIC_ROF]
+                           + 0.12f * (float)b->card_lv[CARD_BASIC_ROF]
                            + 0.15f * (float)b->card_lv[CARD_MID_ROF2];
     if (game.skin == 2) rate_mult *= 1.03f;   /* 海洋蓝被削弱 */
     b->dmg_mult     = 1.0f + 0.35f * (float)b->card_lv[CARD_HEAVY_SHOT]
-                           + 0.09f * (float)b->card_lv[CARD_BASIC_DMG]
+                           + 0.14f * (float)b->card_lv[CARD_BASIC_DMG]
                            + 0.16f * (float)b->card_lv[CARD_MID_DMG2];
     b->bullet_scale = 1.0f + 0.20f * (float)b->card_lv[CARD_HEAVY_SHOT]
-                           + 0.10f * (float)b->card_lv[CARD_BASIC_BULLET];
+                           + 0.15f * (float)b->card_lv[CARD_BASIC_BULLET];
     b->diag_lv      = b->card_lv[CARD_DIAG_SHOT];
     b->bounce_lv    = b->card_lv[CARD_PIPE_BOUNCE] + b->card_lv[CARD_MID_BOUNCE];
     b->pierce_lv    = b->card_lv[CARD_PIERCE_SHOT] + b->card_lv[CARD_MID_PIERCE];
@@ -371,10 +371,10 @@ void rogue_recalc_build(void)
     /* 3. 东方擦弹 */
     b->core_r       = 5.0f - 0.65f * (float)b->card_lv[CARD_TINY_CORE];
     b->graze_r      = 28.0f + 9.0f * (float)b->card_lv[CARD_GRAZE_MAGNET]
-                            + 4.0f * (float)b->card_lv[CARD_BASIC_GRAZE];
+                            + 6.0f * (float)b->card_lv[CARD_BASIC_GRAZE];
     if (game.skin == 1) b->graze_r *= 1.08f;   /* 薄荷青擦弹圈削弱 */
     b->graze_mult   = 1.0f + 0.25f * (float)b->card_lv[CARD_GRAZE_MAGNET]
-                           + 0.08f * (float)b->card_lv[CARD_BASIC_GRAZE]
+                           + 0.13f * (float)b->card_lv[CARD_BASIC_GRAZE]
                            + 0.30f * (float)b->card_lv[CARD_MID_GRAZE];
     if (b->card_lv[CARD_GRAZE_COUNTER] > 0)
         b->graze_counter_need = 4 - b->card_lv[CARD_GRAZE_COUNTER];
@@ -390,17 +390,17 @@ void rogue_recalc_build(void)
 
     /* 4. 扇翅节奏 */
     b->gravity_mult  = 1.0f - 0.06f * (float)b->card_lv[CARD_LIGHT_WINGS]
-                            - 0.04f * (float)b->card_lv[CARD_BASIC_GRAV];
+                            - 0.06f * (float)b->card_lv[CARD_BASIC_GRAV];
     if (b->gravity_mult < 0.68f) b->gravity_mult = 0.68f;
     b->max_fall_mult = 1.0f - 0.11f * (float)b->card_lv[CARD_LIGHT_WINGS]
-                            - 0.04f * (float)b->card_lv[CARD_BASIC_GRAV];
+                            - 0.06f * (float)b->card_lv[CARD_BASIC_GRAV];
     if (b->max_fall_mult < 0.55f) b->max_fall_mult = 0.55f;
     {
         float p_bonus = 0.0f;
         if (b->card_lv[CARD_PIPE_CHARGE] == 1)      p_bonus = 0.12f;
         else if (b->card_lv[CARD_PIPE_CHARGE] == 2) p_bonus = 0.24f;
         else if (b->card_lv[CARD_PIPE_CHARGE] >= 3) p_bonus = 0.36f;
-        p_bonus += 0.06f * (float)b->card_lv[CARD_BASIC_PIPE_SPD];
+        p_bonus += 0.10f * (float)b->card_lv[CARD_BASIC_PIPE_SPD];
         b->pipe_buff_mult = 1.0f + p_bonus;
     }
     if (b->card_lv[CARD_FLAP_WAVE] > 0) {
@@ -435,7 +435,7 @@ void rogue_recalc_build(void)
 
     /* 6. 糖衣续航 */
     b->magnet_r = 68.0f + 56.0f * (float)b->card_lv[CARD_ORB_MAGNET]
-                        + 26.0f * (float)b->card_lv[CARD_BASIC_MAGNET]
+                        + 40.0f * (float)b->card_lv[CARD_BASIC_MAGNET]
                         + 85.0f * (float)b->card_lv[CARD_MID_MAGNET];
     if (b->card_lv[CARD_REGEN_SHIELD] == 1)      { b->shield_cd = 20.0f; b->shield_max = 1; }
     else if (b->card_lv[CARD_REGEN_SHIELD] == 2) { b->shield_cd = 15.0f; b->shield_max = 1; }
@@ -444,7 +444,7 @@ void rogue_recalc_build(void)
     if (b->card_lv[CARD_LONG_INVULN] == 1)      b->invuln_bonus = 0.7f;
     else if (b->card_lv[CARD_LONG_INVULN] >= 2) b->invuln_bonus = 1.3f;
     else                                        b->invuln_bonus = 0.0f;
-    b->invuln_bonus += 0.18f * (float)b->card_lv[CARD_BASIC_INVULN];
+    b->invuln_bonus += 0.28f * (float)b->card_lv[CARD_BASIC_INVULN];
 
     if (b->card_lv[CARD_SHIELD_BLAST] == 1)      b->shield_blast_r = 240.0f;
     else if (b->card_lv[CARD_SHIELD_BLAST] >= 2) b->shield_blast_r = 350.0f;
@@ -466,10 +466,10 @@ void rogue_recalc_build(void)
 
     /* 综合倍率 + 8 件 Boss 遗物修正 */
     b->xp_mult         = ((game.skin == 0) ? 1.20f : 1.0f) *
-                         (1.0f + 0.08f * (float)b->card_lv[CARD_BASIC_XP]);
-    b->score_mult      = 1.0f + 0.12f * (float)b->card_lv[CARD_BASIC_SCORE];
-    b->charge_mult     = 1.0f + 0.15f * (float)b->card_lv[CARD_BASIC_CHARGE];
-    b->heal_drop_bonus = 0.03f * (float)b->card_lv[CARD_BASIC_HEAL_DROP];
+                         (1.0f + 0.13f * (float)b->card_lv[CARD_BASIC_XP]);
+    b->score_mult      = 1.0f + 0.18f * (float)b->card_lv[CARD_BASIC_SCORE];
+    b->charge_mult     = 1.0f + 0.20f * (float)b->card_lv[CARD_BASIC_CHARGE];
+    b->heal_drop_bonus = 0.05f * (float)b->card_lv[CARD_BASIC_HEAL_DROP];
     b->no_reroll       = 0;
     b->no_heal_drop    = 0;
     b->pipe_tax        = 0;
@@ -574,6 +574,25 @@ void rogue_roll_levelup_choices(void)
     game.choice_count = 0;
     game.hover_choice = -1;
 
+    /* v1.3.6 保底：每 3 次普通升级必出 1 张蓝色（稀有）卡。
+       game.levelup_is_pity 在升级时由 game_add_xp 置位，重抽（R）会再次
+       调用本函数，保底位在选卡/跳过前一直保留，因此重抽仍必出蓝卡。
+       若当前没有符合条件的稀有卡，退化为普通抽卡并清除保底位。 */
+    if (game.levelup_is_pity) {
+        int rare_cands[CARD_COUNT], rn = 0;
+        for (i = 0; i < CARD_EVO_MATRIX; i++) {
+            if (g_cards[i].rarity == RARITY_RARE && card_is_eligible(i))
+                rare_cands[rn++] = i;
+        }
+        if (rn > 0) {
+            int cid = rare_cands[game_rand_int(0, rn - 1)];
+            game.choices[picked++] = cid;
+            used[cid] = 1;
+        } else {
+            game.levelup_is_pity = 0;
+        }
+    }
+
     while (picked < count) {
         int total_w = 0;
         int roll, acc = 0, chosen = -1;
@@ -618,9 +637,34 @@ void rogue_roll_levelup_choices(void)
     game.choice_count = picked;
 }
 
-/* 首领胜利奖励池：
-   is_mini=1 → 小首领，只给中期/稀有档（绝不掉传说/超武）
-   is_mini=0 → 大 BOSS，超武/传说按概率出，品质出率整体下调 */
+/* 草莓商店三选一：从指定品质里随机抽 3 张符合条件的卡（复用升级池的
+   前置/满级判定）。抽不到时 choice_count 为 0，调用方不得扣费。 */
+void rogue_roll_shop_choices(int rarity)
+{
+    int cands[CARD_COUNT], n = 0;
+    int picked = 0, i;
+
+    game.shop_choice_count = 0;
+    game.hover_choice = -1;
+    if (rarity < RARITY_COMMON || rarity > RARITY_LEGEND)
+        return;
+    for (i = 0; i < CARD_EVO_MATRIX; i++) {
+        if (g_cards[i].rarity == rarity && card_is_eligible(i))
+            cands[n++] = i;
+    }
+    while (picked < 3 && n > 0) {
+        int k = game_rand_int(0, n - 1);
+        game.shop_choices[picked++] = cands[k];
+        cands[k] = cands[--n];
+    }
+    game.shop_choice_count = picked;
+}
+
+/* 首领胜利奖励池（v1.3.6 保底）：
+   is_mini=1 → 小首领，首张必定是史诗（紫色）卡（中期史诗优先），
+                无符合条件的史诗时退化为原中档池；
+   is_mini=0 → 大 BOSS，首张必定是传说（金色）卡，无传说时退化为
+                史诗保底，再无则走原概率池。超武仍按原概率出。 */
 void rogue_roll_boss_card_choices(int is_mini)
 {
     int count = game.build.relic_has[RELIC_DICE] ? 4 : 3;
@@ -668,6 +712,32 @@ void rogue_roll_boss_card_choices(int is_mini)
             if (game.build.card_lv[i] < g_cards[i].max_lv && card_is_eligible(i))
                 mid_cands[mid_n++] = i;
         }
+        /* v1.3.6 保底：首张必定是史诗（紫色）卡，中期史诗优先，
+           其次旧史诗池；都没有时退化为原中档池。 */
+        if (picked < count) {
+            int epic_mid[48], em_n = 0, j;
+            for (j = 0; j < mid_n; j++) {
+                if (g_cards[mid_cands[j]].rarity == RARITY_EPIC)
+                    epic_mid[em_n++] = mid_cands[j];
+            }
+            if (em_n == 0) {
+                for (j = 0; j < epic_n && em_n < 48; j++)
+                    epic_mid[em_n++] = epic_cands[j];
+            }
+            if (em_n > 0) {
+                int k = game_rand_int(0, em_n - 1);
+                int cid = epic_mid[k];
+                game.choices[picked++] = cid;
+                used[cid] = 1;
+                /* 从中期候选里删掉它，避免后面重复抽到 */
+                for (j = 0; j < mid_n; j++) {
+                    if (mid_cands[j] == cid) {
+                        mid_cands[j] = mid_cands[--mid_n];
+                        break;
+                    }
+                }
+            }
+        }
         /* 首张必定是中期卡；拿满后退稀有 */
         if (picked < count) {
             if (mid_n > 0) {
@@ -707,6 +777,21 @@ void rogue_roll_boss_card_choices(int is_mini)
             }
         }
     } else {
+        /* v1.3.6 保底：大 BOSS 首张必定是传说（金色）卡；没有符合条件
+           的传说时退化为史诗保底；都没有才走原概率池。 */
+        if (leg_n > 0 && picked < count) {
+            int k = game_rand_int(0, leg_n - 1);
+            int cid = leg_cands[k];
+            game.choices[picked++] = cid;
+            used[cid] = 1;
+            leg_cands[k] = leg_cands[--leg_n];
+        } else if (epic_n > 0 && picked < count) {
+            int k = game_rand_int(0, epic_n - 1);
+            int cid = epic_cands[k];
+            epic_cands[k] = epic_cands[--epic_n];
+            game.choices[picked++] = cid;
+            used[cid] = 1;
+        }
         /* 大 BOSS：26% 概率塞一张超武、30% 塞一张传说，其余用中期史诗/稀有填 */
         if (evo_n > 0 && picked < count && game_rand01() < 0.26f) {
             int k = game_rand_int(0, evo_n - 1);

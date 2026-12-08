@@ -8,6 +8,7 @@
 #include "sfx.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 Game game;
@@ -22,7 +23,7 @@ static float         g_fever_cd     = 0.0f;
 static int           g_trail_tick   = 0;
 static int           g_prev_time_on = 0;
 
-/* ---------------- 成就定义表（10 项成就 + 5 色奶龙解锁条件） ---------------- */
+/* ---------------- 成就定义表（12 项成就 + 5 色奶龙解锁条件） ---------------- */
 static const AchDef g_achs[ACH_COUNT] = {
     { ACH_SCORE_1500,  "初露锋芒", "单局得分达到1500",    1 },
     { ACH_GRAZE_30,    "弹幕舞者", "单局擦弹达到30次",   -1 },
@@ -33,7 +34,9 @@ static const AchDef g_achs[ACH_COUNT] = {
     { ACH_PIPES_50,    "极速穿柱", "累计穿过50根柱子",   -1 },
     { ACH_SCORE_10000, "糖衣战神", "单局10000分或入3关",  5 },
     { ACH_NOHIT_BOSS,  "无伤奇迹", "无伤击败任意Boss",   -1 },
-    { ACH_BOSS_5,      "奶家传奇", "累计击败5次Boss",    -1 }
+    { ACH_BOSS_5,      "奶家传奇", "累计击败5次Boss",    -1 },
+    { ACH_STRAWBERRY_3,   "草莓初尝", "累计收集到3颗草莓", -1 },
+    { ACH_STRAWBERRY_GOLD, "金莓猎手", "收集到一颗金草莓", -1 }
 };
 
 static const char *g_skin_unlock_hints[SKIN_COUNT] = {
@@ -195,6 +198,8 @@ void game_save_progress(void)
     sd.total_pipes      = game.total_pipes;
     sd.tutorial_seen    = game.tutorial_seen;
     sd.seen_enemies     = game.seen_enemies;
+    sd.strawberries     = game.strawberries;
+    sd.strawberries_earned = game.strawberries_earned;
     record_save_all(RECORD_FILE, &sd);
 }
 
@@ -244,6 +249,9 @@ static void check_live_achievements(void)
     if (game.level >= 10)    unlock_achievement(ACH_LEVEL_10);
     if (game.total_pipes >= 50) unlock_achievement(ACH_PIPES_50);
     if (game.total_boss_kills >= 5) unlock_achievement(ACH_BOSS_5);
+    /* 草莓成就（累计口径，不随商店消费减少；v1.3.6 之前存档的累计数在
+       record.c 加载时用余额近似，下一颗收集时同样会在这里补判） */
+    if (game.strawberries_earned >= 3) unlock_achievement(ACH_STRAWBERRY_3);
 
     if (game.level > game.best_level) game.best_level = game.level;
     if (game.graze_total > game.best_graze) game.best_graze = game.graze_total;
@@ -349,6 +357,249 @@ static void spawn_lightning_fx(float x0, float y0, float x1, float y1)
     }
 }
 
+/* ---------------- v1.3.6 Buff 球与草莓 ---------------- */
+
+/* 随机 Buff 球（三选一：火力 / 无敌 / 追踪），供小怪掉落与 Boss 换阶段用 */
+void game_spawn_random_buff_orb(float x, float y)
+{
+    int t = game_rand_int(0, 2);
+    int type = (t == 0) ? ORB_BUFF_FIRE :
+               ((t == 1) ? ORB_BUFF_INVULN : ORB_BUFF_HOMING);
+    if (x < 40.0f) x = 40.0f;
+    if (x > (float)(WIN_W - 40)) x = (float)(WIN_W - 40);
+    if (y < 40.0f) y = 40.0f;
+    if (y > (float)(SKY_H - 40)) y = (float)(SKY_H - 40);
+    game_spawn_orb(x, y, type, 0);
+}
+
+/* 草莓八向烟花（参考 Celeste 里 Madeline 死亡的八向爆散） */
+static void strawberry_burst(float x, float y, int golden)
+{
+    int d, k;
+    int col = golden ? 0xFFE933 : 0xFF2A2A;
+    int col2 = golden ? 0xFFFFFF : 0xFF5F42;
+    for (d = 0; d < 8; d++) {
+        float a = (6.2832f * (float)d) / 8.0f;
+        for (k = 0; k < 3; k++) {
+            float spd = 90.0f + 70.0f * (float)k;
+            game_spawn_particle(x, y, (float)cos(a) * spd, (float)sin(a) * spd,
+                                0.55f + 0.12f * (float)k, 3.0f,
+                                (k == 1) ? col2 : col);
+        }
+    }
+    vfx_spawn_pop_text(x, y - 18.0f, golden ? "金草莓碎了!" : "草莓碎了!",
+                       golden ? 0xFFE933 : 0xFF5F42, 1);
+    sfx_play(SFX_SHIELD_BREAK);
+}
+
+/* 受到真实伤害时调用：掉盾也算受伤。携带中的草莓爆掉，本 stage 无伤作废。
+   注意：无敌帧内 game_damage_player 会提前返回，不会走到这里；
+   无敌球生效期间也不扣血，同样不算受伤。 */
+static void strawberry_on_damage(void)
+{
+    int i;
+    game.stage_took_hit = 1;
+    for (i = 0; i < STRAWBERRY_MAX; i++) {
+        Strawberry *b = &game.berries[i];
+        if (!b->active || !b->carried) continue;
+        strawberry_burst(b->x, b->y, b->golden);
+        b->active = 0;
+        b->carried = 0;
+    }
+}
+
+static void spawn_berry_at(float x, float y, int golden)
+{
+    int i;
+    for (i = 0; i < STRAWBERRY_MAX; i++) {
+        Strawberry *b = &game.berries[i];
+        if (b->active) continue;
+        b->active      = 1;
+        b->x           = x;
+        b->y           = y;
+        b->golden      = golden;
+        b->carried     = 0;
+        b->carry_timer = 0.0f;
+        b->bob         = game_rand01() * 6.2832f;
+        return;
+    }
+}
+
+/* 金草莓：每个 stage 开头刷在第一根柱子缺口内贴边处 */
+static void spawn_golden_berry_for_stage(void)
+{
+    Pipe *p = &game.pipes[0];
+    float by;
+    if (!p->active) return;
+    by = (game_rand01() < 0.5f)
+       ? (p->gap_top + 22.0f)
+       : (p->gap_top + (p->gap_h > 40.0f ? p->gap_h : (float)PIPE_GAP) - 22.0f);
+    spawn_berry_at(p->x + (float)PIPE_W * 0.5f, by, 1);
+}
+
+static void collect_strawberry(int golden)
+{
+    int n = golden ? 5 : 1;
+    char buf[32];
+    game.strawberries += n;
+    game.strawberries_earned += n;
+    /* v1.3.6 草莓成就：金草莓收集即解锁；累计 3 颗（按累计数，不按余额）解锁 */
+    if (golden) unlock_achievement(ACH_STRAWBERRY_GOLD);
+    if (game.strawberries_earned >= 3) unlock_achievement(ACH_STRAWBERRY_3);
+    snprintf(buf, sizeof(buf), "草莓 +%d (共%d)", n, game.strawberries);
+    vfx_spawn_pop_text((float)BIRD_X, game.bird.y - 30.0f, buf,
+                       golden ? 0xFFE933 : 0xFF5F42, 1);
+    game_show_banner(golden ? "GOLDEN BERRY" : "STRAWBERRY", buf, 1.4f);
+    sfx_play(SFX_LEVELUP);
+    game_save_progress();
+}
+
+static void update_strawberries(float dt)
+{
+    int i;
+    float bx = (float)BIRD_X;
+    float by = game.bird.y;
+    for (i = 0; i < STRAWBERRY_MAX; i++) {
+        Strawberry *b = &game.berries[i];
+        float dx, dy;
+        if (!b->active) continue;
+        b->bob += dt * 3.0f;
+        if (b->carried) {
+            /* 携带中：跟随玩家头顶 */
+            b->x = bx;
+            b->y = by - 34.0f + (float)sin((double)b->bob) * 2.0f;
+            if (!b->golden) {
+                b->carry_timer -= dt;
+                if (b->carry_timer <= 0.0f) {
+                    b->active = 0;
+                    b->carried = 0;
+                    collect_strawberry(0);
+                }
+            }
+            continue;
+        }
+        /* 未拾取：随世界向左滚动（与柱子同速） */
+        b->x -= game.speed * dt;
+        if (b->x < -30.0f) { b->active = 0; continue; }
+        dx = bx - b->x;
+        dy = by - b->y;
+        if (dx * dx + dy * dy < 26.0f * 26.0f) {
+            b->carried = 1;
+            b->carry_timer = 2.0f;
+            sfx_play(SFX_ORB);
+            /* 红草莓拾取时不弹横幅提示，只留头顶 2 秒进度条；
+               金草莓保留提示（它没有进度条，靠整关无伤收集）。 */
+            if (b->golden)
+                game_show_banner("金草莓!", "保持整关无伤带到 Boss 战胜利", 1.6f);
+        }
+    }
+}
+
+/* ---------------- 草莓商店（开局天赋购买，v1.3.6） ---------------- */
+
+int game_shop_tier_price(int tier)
+{
+    switch (tier) {
+    case 0: return 1; /* 普通 */
+    case 1: return 2; /* 稀有（蓝） */
+    case 2: return 4; /* 史诗（紫） */
+    case 3: return 8; /* 传说（金） */
+    default: return 0;
+    }
+}
+
+void game_shop_toggle(void)
+{
+    if (game.state != STATE_READY) return;
+    game.show_shop = game.show_shop ? 0 : 1;
+    if (game.show_shop) {
+        game.shop_rarity = -1;
+        game.shop_choice_count = 0;
+    }
+    game.ui_input_lock = 0.20f;
+}
+
+void game_shop_close(void)
+{
+    game.show_shop = 0;
+    game.shop_rarity = -1;
+    game.shop_choice_count = 0;
+}
+
+void game_shop_pick_tier(int tier)
+{
+    int price;
+    if (game.state != STATE_READY || !game.show_shop) return;
+    if (tier < 0 || tier > 3) return;
+    if (game.shop_picked_card >= 0) return; /* 每局开局最多带一个天赋 */
+    price = game_shop_tier_price(tier);
+    if (game.strawberries < price) {
+        sfx_play(SFX_DAMAGE);
+        game_show_toast("草莓不够", "多收集草莓再来", 2.0f);
+        return;
+    }
+    rogue_roll_shop_choices(tier);
+    if (game.shop_choice_count <= 0) {
+        sfx_play(SFX_DAMAGE);
+        game_show_toast("无可选天赋", "该品质的天赋已拿满", 2.0f);
+        return;
+    }
+    game.strawberries -= price;
+    game.shop_rarity = tier;
+    game_save_progress();
+    sfx_play(SFX_CARD_PICK);
+}
+
+void game_shop_reroll(void)
+{
+    if (game.state != STATE_READY || !game.show_shop) return;
+    if (game.shop_rarity < 0 || game.shop_choice_count <= 0) return;
+    if (game.shop_picked_card >= 0) return;
+    if (game.strawberries < 1) {
+        sfx_play(SFX_DAMAGE);
+        game_show_toast("草莓不够", "刷新需要 1 颗草莓", 2.0f);
+        return;
+    }
+    game.strawberries -= 1;
+    rogue_roll_shop_choices(game.shop_rarity);
+    game_save_progress();
+    sfx_play(SFX_CARD_PICK);
+}
+
+void game_shop_pick_choice(int slot)
+{
+    if (game.state != STATE_READY || !game.show_shop) return;
+    if (slot < 0 || slot >= game.shop_choice_count) return;
+    if (game.shop_picked_card >= 0) return;
+    game.shop_picked_card = game.shop_choices[slot];
+    game.shop_choice_count = 0;
+    game.shop_rarity = -1;
+    game_save_progress();
+    sfx_play(SFX_LEVELUP);
+    game_show_toast("已选开局天赋", rogue_card_def(game.shop_picked_card)->name, 2.5f);
+}
+
+/* 点开局：首次先弹首次指南；有草莓且还没选开局天赋时，先问要不要花草莓
+   选天赋（弹询问框），否则直接开局。询问框已弹出时再次调用不重复弹。 */
+void game_try_start(void)
+{
+    if (game.state != STATE_READY) return;
+    if (!game.tutorial_seen) {
+        game.show_tutorial = 1;
+        game.tutorial_anim = 0.0f;
+        game.ui_input_lock = 0.25f;
+        return;
+    }
+    if (game.show_start_ask) return;
+    if (game.strawberries > 0 && game.shop_picked_card < 0) {
+        game.show_start_ask = 1;
+        game.ui_input_lock = 0.15f;
+        sfx_play(SFX_CARD_PICK);
+        return;
+    }
+    game_start();
+}
+
 /* ---------------- 阶段动态难度曲线与柱子管理 ---------------- */
 
 #define GAP_MIN_TOP  48
@@ -410,6 +661,18 @@ static void spawn_pipe(int slot)
             game_spawn_orb(p->x + (float)PIPE_W * 0.5f, p->gap_top + gap * 0.5f, ORB_PIERCE, 12);
         }
 
+        /* v1.3.6 红草莓：Boss 路上随柱子刷新，每 stage 最多 2 颗，
+           放在缺口内贴近上沿或下沿的位置（缺口内=安全可达，贴边=刁钻） */
+        if (!game.boss_active && !game.boss_pending &&
+            !game.mini_boss_active && !game.mini_pending &&
+            game.berries_this_stage < 2 && game_rand01() < 0.25f) {
+            float by = (game_rand01() < 0.5f)
+                     ? (p->gap_top + 22.0f)
+                     : (p->gap_top + gap - 22.0f);
+            spawn_berry_at(p->x + (float)PIPE_W * 0.5f, by, 0);
+            game.berries_this_stage++;
+        }
+
         /* 前两关（第二个Boss前）采用管道联动低频刷怪：每 2~3 根管道刷 1 只怪 */
         if (game.stage <= 2 && !game.boss_active && !game.boss_pending &&
             !game.mini_boss_active && !game.mini_pending) {
@@ -452,6 +715,25 @@ static int free_pipe_slot(void)
 
 /* ---------------- 经验、升级、符卡充能与击杀回调 ---------------- */
 
+/* v1.3.6 经验曲线：升到下一级所需经验（参数为当前等级）。
+   旧公式 72+30lv+11lv²+lv³/2 在前期太陡（升到 lv4 要 539 点，而第一
+   个小首领出现前全图大约只有 100~125 点经验：约 13 根柱子 x6 点 +
+   约 5 只小怪 x3~8 点），导致前期没天赋就暴毙。新曲线前期压低、
+   后期（lv11 起）反超旧公式，遏制后期无敌：
+     lv   1    2    3    4    5    6    10   11   15   20   25
+     旧   85  180  274  400  559  756  1972 2398 4684 9072 15509
+     新   28   32   36   88  188  356  1948 2636 6908 16568 32428
+   升到 lv4 共需 28+32+36=96 点，第一小首领前基本可以升满 3 次。 */
+int game_xp_need_for_level(int level)
+{
+    int d;
+    if (level <= 1) return 28;
+    if (level == 2) return 32;
+    if (level == 3) return 36;
+    d = level - 3;
+    return 44 + 20 * d + 22 * d * d + 2 * d * d * d;
+}
+
 void game_add_bomb_charge(int pct)
 {
     int add = (int)((float)pct * game.build.charge_mult + 0.5f);
@@ -477,11 +759,13 @@ void game_add_xp(int amount)
     if (game.state == STATE_PLAY && game.xp >= game.xp_need) {
         game.xp -= game.xp_need;
         game.level++;
-        /* 放缓升级节奏：前中期需要更扎实的积累 */
-        /* 需求：等级越高，升级所需经验增长越快（二次项加重 + 三次项轻微抬升） */
-        game.xp_need = 72 + game.level * 30
-                     + (game.level * game.level) * 11
-                     + (game.level * game.level * game.level) / 2;
+        game.xp_need = game_xp_need_for_level(game.level);
+        /* v1.3.6 保底蓝卡：每 3 次普通升级必出 1 张稀有卡 */
+        game.levelups_since_blue++;
+        if (game.levelups_since_blue >= 3) {
+            game.levelups_since_blue = 0;
+            game.levelup_is_pity = 1;
+        }
         if (game.build.relic_has[RELIC_DICE] && !game.build.no_reroll)
             game.rerolls++;
         check_live_achievements();
@@ -573,6 +857,24 @@ void game_on_enemy_killed(int idx)
         if (game.bombs < game.max_bombs) game.bombs++;
         if (!game.build.no_reroll) game.rerolls++;
 
+        /* v1.3.6：金草莓结算——整关无伤且正携带金草莓，Boss 击败即收集 +5。
+           （携带中受过伤会直接爆掉，所以能带到这里的一定整关无伤；
+           stage_took_hit 是开局前就受伤的兜底检查。） */
+        if (!game.stage_took_hit) {
+            int bi;
+            for (bi = 0; bi < STRAWBERRY_MAX; bi++) {
+                Strawberry *bb = &game.berries[bi];
+                if (bb->active && bb->golden && bb->carried) {
+                    bb->active = 0;
+                    bb->carried = 0;
+                    collect_strawberry(1);
+                    break;
+                }
+            }
+        }
+        /* v1.3.6：击败 Boss 掉落 2X 点经验球（X = BOSS_PHASE_XP 当关） */
+        game_spawn_orb(e->x, e->y, ORB_XP, 2 * BOSS_PHASE_XP(game.stage));
+
         game.stage++;
         game.mini_boss_done   = 0;
         game.mini_pending     = 0;
@@ -589,11 +891,17 @@ void game_on_enemy_killed(int idx)
         check_live_achievements();
         game_save_progress();
 
+        /* v1.3.6：新 stage 草莓状态重置，金草莓在第一根柱子缺口刷新 */
+        memset(game.berries, 0, sizeof(game.berries));
+        game.berries_this_stage = 0;
+        game.stage_took_hit     = 0;
+
         /* 重置下一阶段柱子入场 */
         reset_pipes();
         spawn_pipe(0);
         game.pipes[0].x = (float)(WIN_W + 100);
         g_spawn_cursor  = (float)(WIN_W + 100);
+        spawn_golden_berry_for_stage();
 
         /* 先播 Boss 胜利过场，再弹 Boss 专属传说/超武卡三选一，选完再弹 Boss 遗物二选一 */
         rogue_roll_boss_card_choices(0);
@@ -625,6 +933,9 @@ void game_on_enemy_killed(int idx)
             game_spawn_orb(e->x + 8.0f, e->y - 8.0f, ORB_HEAL, 1);
         else if (game.bird.pierce_buff < 12.0f && game_rand01() < 0.026f)
             game_spawn_orb(e->x - 8.0f, e->y - 10.0f, ORB_PIERCE, 12);
+        /* v1.3.6 Buff 球：小怪约 5% 概率掉落火力 / 无敌 / 追踪三者之一 */
+        if (game_rand01() < 0.05f)
+            game_spawn_random_buff_orb(e->x, e->y - 12.0f);
     }
     check_live_achievements();
 }
@@ -657,7 +968,17 @@ void game_init(void)
     game.pipes_until_mob     = 2;
     game.level               = 1;
     game.xp                  = 0;
-    game.xp_need             = 85;
+    game.xp_need             = game_xp_need_for_level(1);
+    game.levelups_since_blue = 0;
+    game.levelup_is_pity     = 0;
+    memset(game.berries, 0, sizeof(game.berries));
+    game.berries_this_stage  = 0;
+    game.stage_took_hit      = 0;
+    game.shop_picked_card    = -1;
+    game.show_shop           = 0;
+    game.show_start_ask      = 0;
+    game.shop_rarity         = -1;
+    game.shop_choice_count   = 0;
     game.boss_active         = 0;
     game.boss_pending        = 0;
     game.mini_pending        = 0;
@@ -725,7 +1046,16 @@ static void game_start_now(void)
     game.stage_time          = 0.0f;
     game.level               = 1;
     game.xp                  = 0;
-    game.xp_need             = 85;
+    game.xp_need             = game_xp_need_for_level(1);
+    game.levelups_since_blue = 0;
+    game.levelup_is_pity     = 0;
+    memset(game.berries, 0, sizeof(game.berries));
+    game.berries_this_stage  = 0;
+    game.stage_took_hit      = 0;
+    game.show_shop           = 0;
+    game.show_start_ask      = 0;
+    game.shop_rarity         = -1;
+    game.shop_choice_count   = 0;
     game.boss_active         = 0;
     game.boss_pending        = 0;
     game.mini_pending        = 0;
@@ -767,17 +1097,24 @@ static void game_start_now(void)
     reset_pipes();
 
     rogue_init_build(game.skin);
+    /* v1.3.6：草莓商店已购的开局天赋带入本局（每局最多一个），用完即清 */
+    if (game.shop_picked_card >= 0) {
+        int sc = game.shop_picked_card;
+        game.shop_picked_card = -1;
+        rogue_apply_card(sc);
+    }
     spawn_pipe(0);
     game.pipes[0].x = (float)(WIN_W + 60);
     g_spawn_cursor  = (float)(WIN_W + 60);
+    spawn_golden_berry_for_stage();
     game_show_banner("STAGE 1", "", 1.4f);
 }
 
 static int roster_max_page(int tab)
 {
     if (tab == 1) return (EN_TYPE_COUNT - 1) / 4;                  /* 17 怪，每页 4 条 -> 0..4 */
-    if (tab == 2) return (4 + RELIC_COUNT + CARD_COUNT - 1) / 5;   /* 66 道具，每页 5 条 -> 0..13 */
-    if (tab == 3) return (ACH_COUNT - 1) / 5;                      /* 10 成就，每页 5 条 -> 0..1 */
+    if (tab == 2) return (7 + RELIC_COUNT + CARD_COUNT - 1) / 5;   /* 79 道具，每页 5 条 -> 0..15 */
+    if (tab == 3) return (ACH_COUNT - 1) / 5;                      /* 12 成就，每页 5 条 -> 0..2 */
     return 0;
 }
 
@@ -855,6 +1192,8 @@ static float active_dmg_mult(void)
         m *= 2.0f;
     if (game.bird.frenzy_t > 0.0f)
         m *= 1.30f;
+    if (game.bird.fire_buff > 0.0f)
+        m *= 1.30f; /* v1.3.6 火力球：10 秒内所有攻击 +30% */
     return m;
 }
 
@@ -1088,6 +1427,7 @@ void game_pick_choice(int slot_idx)
     sfx_play(SFX_CARD_PICK);
     if (game.state == STATE_LEVELUP) {
         rogue_apply_card(game.choices[slot_idx]);
+        game.levelup_is_pity = 0; /* v1.3.6 保底局已结算（选卡即消耗） */
         if (game.boss_relic_pending) {
             game.boss_relic_pending  = 0;
             game.reward_is_boss_card = 0;
@@ -1146,6 +1486,7 @@ void game_skip_choice(void)
     if (game.state == STATE_LEVELUP) {
         game_add_bomb_charge(25);
         game.score += 50;
+        game.levelup_is_pity = 0; /* v1.3.6 保底局已结算（跳过即放弃本次保底） */
         if (game.boss_relic_pending) {
             game.boss_relic_pending  = 0;
             game.reward_is_boss_card = 0;
@@ -1233,7 +1574,7 @@ void game_handle_ui_click(int cx, int cy)
                 game.show_tutorial = 0;
                 game_save_progress();
                 sfx_play(SFX_CARD_PICK);
-                game_start();
+                game_try_start();
             }
             return;
         }
@@ -1252,15 +1593,38 @@ void game_handle_ui_click(int cx, int cy)
             }
             return;
         }
-        if (hit == UI_HIT_START) {
-            sfx_play(SFX_CARD_PICK);
-            if (!game.tutorial_seen) {
-                game.show_tutorial = 1;
-                game.tutorial_anim = 0.0f;
-                game.ui_input_lock = 0.25f;
-            } else {
+        /* 开局询问框打开时只认框里的两个按钮，点框外无反应 */
+        if (game.show_start_ask) {
+            if (hit == UI_HIT_ASK_SHOP) {
+                game.show_start_ask = 0;
+                game_shop_toggle();
+                sfx_play(SFX_CARD_PICK);
+            } else if (hit == UI_HIT_ASK_START) {
+                game.show_start_ask = 0;
+                sfx_play(SFX_CARD_PICK);
                 game_start();
             }
+            return;
+        }
+        if (game.show_shop) {
+            if (hit == UI_HIT_SHOP_CLOSE) {
+                game_shop_close();
+                sfx_play(SFX_CARD_PICK);
+            } else if (hit >= UI_HIT_SHOP_TIER_BASE && hit < UI_HIT_SHOP_TIER_BASE + 4) {
+                game_shop_pick_tier(hit - UI_HIT_SHOP_TIER_BASE);
+            } else if (hit == UI_HIT_SHOP_REROLL) {
+                game_shop_reroll();
+            } else if (hit >= UI_HIT_SHOP_PICK_BASE && hit < UI_HIT_SHOP_PICK_BASE + 3) {
+                game_shop_pick_choice(hit - UI_HIT_SHOP_PICK_BASE);
+            }
+            return;
+        }
+        if (hit == UI_HIT_SHOP) {
+            game_shop_toggle();
+            sfx_play(SFX_CARD_PICK);
+        } else if (hit == UI_HIT_START) {
+            sfx_play(SFX_CARD_PICK);
+            game_try_start();
         } else if (hit == UI_HIT_ROSTER) {
             game_open_roster(0);
         } else if (hit == UI_HIT_UPDATE) {
@@ -1385,6 +1749,8 @@ static void trigger_shield_or_hit_blast(void)
 void game_damage_player(int from_pipe)
 {
     if (game.state != STATE_PLAY) return;
+    /* v1.3.6 无敌球：5 秒内不会掉护盾和血量（也不算受伤，草莓不爆） */
+    if (game.bird.buff_invuln > 0.0f) return;
     if (game.bird.invuln > 0.0f) {
         if (from_pipe) bounce_bird_to_safe_gap();
         return;
@@ -1398,9 +1764,10 @@ void game_damage_player(int from_pipe)
         return;
     }
 
-    /* 2. 糖衣护盾抵挡 */
+    /* 2. 糖衣护盾抵挡（掉盾也算受伤：草莓爆掉，本 stage 无伤作废） */
     if (game.shields > 0) {
         game.shields--;
+        strawberry_on_damage();
         game.bird.invuln = 1.2f + game.build.invuln_bonus * 0.5f;
         vfx_on_shield_break((float)BIRD_X, game.bird.y);
         sfx_play(SFX_SHIELD_BREAK);
@@ -1414,6 +1781,7 @@ void game_damage_player(int from_pipe)
     /* 3. 扣除 1 点生命 */
     if (game.boss_active || game.mini_boss_active)
         game.boss_took_hit = 1;
+    strawberry_on_damage();
     game.hp--;
     vfx_on_player_damage((float)BIRD_X, game.bird.y, from_pipe);
     sfx_play(SFX_DAMAGE);
@@ -1468,6 +1836,8 @@ static void auto_fire_main(void)
     int ways = game.build.ways;
     int i;
     float dmg    = 1.0f * active_dmg_mult();
+    float hom    = game.build.homing_turn;
+    if (game.bird.homing_buff > 0.0f && hom < 5.0f) hom = 5.0f; /* v1.3.6 追踪球 */
     float rad    = 6.5f * game.build.bullet_scale;
     int   col    = (game.bird.pierce_buff > 0.0f) ? 0xC06BFF :
                    ((game.bird.bomb_after > 0.0f) ? 0xFFE66D : 0xFFDC64);
@@ -1489,7 +1859,7 @@ static void auto_fire_main(void)
             float spd = 610.0f;
             game_spawn_pbullet(bx, by, (float)cos(off) * spd, (float)sin(off) * spd,
                                rad * 0.88f, dmg * 0.86f, col, PB_STAR,
-                               game.build.homing_turn, pierce, game.build.bounce_lv,
+                               hom, pierce, game.build.bounce_lv,
                                game.build.split_cnt, 0);
         }
     } else if (game.skin == 2) {
@@ -1502,7 +1872,7 @@ static void auto_fire_main(void)
             float spd = 490.0f;
             game_spawn_pbullet(bx, by, (float)cos(off) * spd, (float)sin(off) * spd,
                                rad * 0.85f, dmg * 0.68f, col, PB_NORMAL,
-                               game.build.homing_turn, pierce, game.build.bounce_lv,
+                               hom, pierce, game.build.bounce_lv,
                                game.build.split_cnt, 0);
         }
     } else if (game.skin == 3) {
@@ -1518,7 +1888,7 @@ static void auto_fire_main(void)
             (void)slot_prev;
             game_spawn_pbullet(bx, by, (float)cos(off) * spd, (float)sin(off) * spd,
                                rad * 1.05f, dmg * 0.82f, col, PB_STAR,
-                               game.build.homing_turn * 0.5f, pierce, game.build.bounce_lv,
+                               hom * 0.5f, pierce, game.build.bounce_lv,
                                game.build.split_cnt, 0);
             /* 缩短散弹生命周期强化近中程定位 */
             {
@@ -1552,7 +1922,7 @@ static void auto_fire_main(void)
                 vy = (float)sin(a) * 440.0f;
             }
             game_spawn_pbullet(mx, my, vx, vy, rad * 0.85f, dmg * 0.74f, col, PB_STAR,
-                               5.6f + game.build.homing_turn, pierce, game.build.bounce_lv,
+                               5.6f + hom, pierce, game.build.bounce_lv,
                                game.build.split_cnt, 0);
         }
     } else if (game.skin == 5) {
@@ -1565,7 +1935,7 @@ static void auto_fire_main(void)
             float spd = 450.0f;
             game_spawn_pbullet(bx, by, (float)cos(off) * spd, (float)sin(off) * spd,
                                rad * 0.82f, dmg * 0.60f, col, PB_NORMAL,
-                               game.build.homing_turn, pierce, game.build.bounce_lv,
+                               hom, pierce, game.build.bounce_lv,
                                game.build.split_cnt, 0);
         }
     } else {
@@ -1577,7 +1947,7 @@ static void auto_fire_main(void)
             float spd = 520.0f;
             game_spawn_pbullet(bx, by, (float)cos(off) * spd, (float)sin(off) * spd,
                                rad, dmg, col, PB_NORMAL,
-                               game.build.homing_turn, pierce, game.build.bounce_lv,
+                               hom, pierce, game.build.bounce_lv,
                                game.build.split_cnt, 0);
         }
     }
@@ -1587,19 +1957,19 @@ static void auto_fire_main(void)
         float ang1 = 0.58f;
         game_spawn_pbullet(bx - 4.0f, by, (float)cos(ang1) * 470.0f, -(float)sin(ang1) * 470.0f,
                            rad * 0.85f, dmg * 0.8f, 0xFFAE42, PB_NORMAL,
-                           game.build.homing_turn * 0.6f, pierce, game.build.bounce_lv, 0, 0);
+                           hom * 0.6f, pierce, game.build.bounce_lv, 0, 0);
         game_spawn_pbullet(bx - 4.0f, by, (float)cos(ang1) * 470.0f,  (float)sin(ang1) * 470.0f,
                            rad * 0.85f, dmg * 0.8f, 0xFFAE42, PB_NORMAL,
-                           game.build.homing_turn * 0.6f, pierce, game.build.bounce_lv, 0, 0);
+                           hom * 0.6f, pierce, game.build.bounce_lv, 0, 0);
     }
     if (game.build.diag_lv >= 2) {
         float ang2 = 0.92f;
         game_spawn_pbullet(bx - 6.0f, by, (float)cos(ang2) * 450.0f, -(float)sin(ang2) * 450.0f,
                            rad * 0.8f, dmg * 0.75f, 0xFFAE42, PB_NORMAL,
-                           game.build.homing_turn * 0.6f, pierce, game.build.bounce_lv, 0, 0);
+                           hom * 0.6f, pierce, game.build.bounce_lv, 0, 0);
         game_spawn_pbullet(bx - 6.0f, by, (float)cos(ang2) * 450.0f,  (float)sin(ang2) * 450.0f,
                            rad * 0.8f, dmg * 0.75f, 0xFFAE42, PB_NORMAL,
-                           game.build.homing_turn * 0.6f, pierce, game.build.bounce_lv, 0, 0);
+                           hom * 0.6f, pierce, game.build.bounce_lv, 0, 0);
     }
 
     /* 每 5 轮掷出糖果回旋镖 */
@@ -1618,7 +1988,9 @@ static void fire_minions(void)
 {
     int m = game.build.minions;
     int i;
-    float dmg = 0.75f * active_dmg_mult();
+    /* v1.3.6 子机伤害降为原值 30%（MINION_DMG_MULT）：环绕 / 聚焦 /
+       大舰队光束三路共用此 dmg，系数只乘一次。主炮不动。 */
+    float dmg = 0.75f * active_dmg_mult() * MINION_DMG_MULT;
     int focused = (game.bird.focus && (game.build.focus_array || game.build.evo_fleet));
 
     for (i = 0; i < m; i++) {
@@ -1867,7 +2239,10 @@ static void update_orbs(float dt)
             float pull = 440.0f;
             int ocol = (o->type == ORB_HEAL) ? 0x28F5A8 :
                        ((o->type == ORB_BOMB) ? 0xFFE824 :
-                       ((o->type == ORB_PIERCE) ? 0xC06BFF : 0x00E5FF));
+                       ((o->type == ORB_PIERCE) ? 0xC06BFF :
+                       ((o->type == ORB_BUFF_FIRE) ? 0xFF8C1A :
+                       ((o->type == ORB_BUFF_INVULN) ? 0xFFE9A8 :
+                       ((o->type == ORB_BUFF_HOMING) ? 0x37E08A : 0x00E5FF)))));
             o->vx = dx / d * pull;
             o->vy = dy / d * pull;
             if (((g_trail_tick + i) & 1) == 0)
@@ -1904,6 +2279,21 @@ static void update_orbs(float dt)
                 if (game.bird.pierce_buff > 25.0f) game.bird.pierce_buff = 25.0f;
                 vfx_spawn_pop_text(bx, by - 26.0f, "+PIERCE", 0xC06BFF, 1);
                 game_show_banner("PIERCE BUFF", "子弹穿墙 12秒", 1.1f);
+            } else if (o->type == ORB_BUFF_FIRE) {
+                /* v1.3.6 火力球：10 秒内所有攻击 +30% */
+                game.bird.fire_buff = (o->value > 0) ? (float)o->value : 10.0f;
+                vfx_spawn_pop_text(bx, by - 26.0f, "ATK +30%", 0xFF8C1A, 1);
+                game_show_banner("FIRE BUFF", "火力强化 攻击+30% 10秒", 1.1f);
+            } else if (o->type == ORB_BUFF_INVULN) {
+                /* v1.3.6 无敌球：5 秒内不掉护盾和血量 */
+                game.bird.buff_invuln = (o->value > 0) ? (float)o->value : 5.0f;
+                vfx_spawn_pop_text(bx, by - 26.0f, "INVULN!", 0xFFE9A8, 1);
+                game_show_banner("INVULN BUFF", "无敌护盾 5秒", 1.1f);
+            } else if (o->type == ORB_BUFF_HOMING) {
+                /* v1.3.6 追踪球：8 秒内所有子弹追踪 */
+                game.bird.homing_buff = (o->value > 0) ? (float)o->value : 8.0f;
+                vfx_spawn_pop_text(bx, by - 26.0f, "+HOMING", 0x37E08A, 1);
+                game_show_banner("HOMING BUFF", "追踪弹药 8秒", 1.1f);
             }
         }
     }
@@ -2084,6 +2474,19 @@ void game_update(float dt)
     if (game.bird.pierce_buff > 0.0f) {
         game.bird.pierce_buff -= dt;
         if (game.bird.pierce_buff < 0.0f) game.bird.pierce_buff = 0.0f;
+    }
+    /* v1.3.6 Buff 球计时衰减 */
+    if (game.bird.fire_buff > 0.0f) {
+        game.bird.fire_buff -= dt;
+        if (game.bird.fire_buff < 0.0f) game.bird.fire_buff = 0.0f;
+    }
+    if (game.bird.buff_invuln > 0.0f) {
+        game.bird.buff_invuln -= dt;
+        if (game.bird.buff_invuln < 0.0f) game.bird.buff_invuln = 0.0f;
+    }
+    if (game.bird.homing_buff > 0.0f) {
+        game.bird.homing_buff -= dt;
+        if (game.bird.homing_buff < 0.0f) game.bird.homing_buff = 0.0f;
     }
     if (game.bird.frenzy_t > 0.0f) {
         game.bird.frenzy_t -= dt;
@@ -2461,6 +2864,7 @@ void game_update(float dt)
 
     update_orbs(dt);
     if (game.state != STATE_PLAY) return;
+    update_strawberries(dt);
 
     /* ---- 撞柱子或掉地面（均为扣血 + 无敌弹回保护） ---- */
     ground_y = (float)(SKY_H - BIRD_R);

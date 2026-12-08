@@ -9,7 +9,7 @@ int record_load_all(const char *filename, SaveData *out)
     FILE *fp;
     int b = 0, st = 1, sk = 0;
     unsigned int ach = 0u, smask = 1u, seen = 0u;
-    int blv = 1, bgr = 0, tk = 0, tbk = 0, tp = 0, tut = 0;
+    int blv = 1, bgr = 0, tk = 0, tbk = 0, tp = 0, tut = 0, sb = 0, se = 0;
     int n;
 
     if (out == NULL) return 0;
@@ -22,8 +22,8 @@ int record_load_all(const char *filename, SaveData *out)
     if (fp == NULL)
         return 0;
 
-    n = fscanf(fp, "%d %d %d %u %u %d %d %d %d %d %d %u",
-               &b, &st, &sk, &ach, &smask, &blv, &bgr, &tk, &tbk, &tp, &tut, &seen);
+    n = fscanf(fp, "%d %d %d %u %u %d %d %d %d %d %d %u %d %d",
+               &b, &st, &sk, &ach, &smask, &blv, &bgr, &tk, &tbk, &tp, &tut, &seen, &sb, &se);
     if (n < 3) {
         if (fseek(fp, 0, SEEK_SET) == 0 && fscanf(fp, "%d %d", &b, &sk) == 2) {
             st = 1;
@@ -31,14 +31,18 @@ int record_load_all(const char *filename, SaveData *out)
             b = 0; st = 1; sk = 0;
         }
         ach = 0u; smask = 1u; seen = 0u;
-        blv = 1; bgr = 0; tk = 0; tbk = 0; tp = 0; tut = 0;
+        blv = 1; bgr = 0; tk = 0; tbk = 0; tp = 0; tut = 0; sb = 0;
     } else if (n < 5) {
         ach = 0u; smask = 1u; seen = 0u;
-        blv = 1; bgr = 0; tk = 0; tbk = 0; tp = 0; tut = 0;
+        blv = 1; bgr = 0; tk = 0; tbk = 0; tp = 0; tut = 0; sb = 0;
     } else if (n < 11) {
-        tut = 0; seen = 0u;
+        tut = 0; seen = 0u; sb = 0;
     } else if (n < 12) {
-        seen = 0u;
+        seen = 0u; sb = 0;
+    } else if (n < 13) {
+        sb = 0; /* v1.3.6 之前的存档没有草莓字段 */
+    } else if (n < 14) {
+        se = sb; /* v1.3.6 存档没有累计字段，用当时余额近似累计数 */
     }
     fclose(fp);
 
@@ -49,6 +53,8 @@ int record_load_all(const char *filename, SaveData *out)
     if (tk < 0) tk = 0;
     if (tbk < 0) tbk = 0;
     if (tp < 0) tp = 0;
+    if (sb < 0) sb = 0;
+    if (se < 0) se = 0;
     tut = tut ? 1 : 0;
 
     smask |= 1u; /* 黄色奶龙始终解锁 */
@@ -67,6 +73,8 @@ int record_load_all(const char *filename, SaveData *out)
     out->total_pipes      = tp;
     out->tutorial_seen    = tut;
     out->seen_enemies     = (uint32_t)seen;
+    out->strawberries     = sb;
+    out->strawberries_earned = se;
     return 1;
 }
 
@@ -76,14 +84,16 @@ void record_save_all(const char *filename, const SaveData *in)
     if (in == NULL) return;
     fp = fopen(filename, "w");
     if (fp == NULL) return;
-    fprintf(fp, "%d %d %d %u %u %d %d %d %d %d %d %u\n",
+    fprintf(fp, "%d %d %d %u %u %d %d %d %d %d %d %u %d %d\n",
             in->best, in->best_stage, in->skin,
             (unsigned int)in->ach_mask,
             (unsigned int)(in->skin_mask | 1u),
             in->best_level, in->best_graze,
             in->total_kills, in->total_boss_kills, in->total_pipes,
             in->tutorial_seen ? 1 : 0,
-            (unsigned int)in->seen_enemies);
+            (unsigned int)in->seen_enemies,
+            in->strawberries < 0 ? 0 : in->strawberries,
+            in->strawberries_earned < 0 ? 0 : in->strawberries_earned);
     fclose(fp);
 }
 
@@ -113,5 +123,7 @@ void record_save(const char *filename, int best, int best_stage, int skin)
     sd.total_pipes      = game.total_pipes;
     sd.tutorial_seen    = game.tutorial_seen;
     sd.seen_enemies     = game.seen_enemies;
+    sd.strawberries     = game.strawberries;
+    sd.strawberries_earned = game.strawberries_earned;
     record_save_all(filename, &sd);
 }

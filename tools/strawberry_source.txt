@@ -1,0 +1,42 @@
+Celeste red strawberry sprite — source note
+=============================================
+Saved file: strawberry_source.png (160x160 PNG, RGBA, transparent background)
+Logical sprite size: 16x16 pixels, stored as an exact 10x nearest-neighbour upscale
+  (verified: every 10x10 block is uniform; only 8 unique colors)
+
+Source: Celeste Wiki (Fandom), File:Strawberry.png
+  File page: https://celestegame.fandom.com/wiki/File:Strawberry.png
+  Direct image URL (Fandom API imageinfo, 2026-12-08):
+    https://static.wikia.nocookie.net/celestegame/images/6/6d/Strawberry.png/revision/latest?cb=20200216224654
+  API record: 160x160, 317 bytes, uploaded 2020-02-16 (cb=20200216224654)
+  Shown on: https://celestegame.fandom.com/wiki/Strawberry (Collectibles / Red Strawberry)
+  Note: Fandom's CDN serves the file as WebP regardless of Accept header, so the
+  downloaded bytes were converted to PNG with PIL; the PNG was verified
+  pixel-identical to the downloaded file (same 8 colors, same alpha).
+
+Palette (opaque pixels):
+  red body        #DE2A2A (222,42,42)   + highlight #FF5F42 (255,95,66)
+  seed shading    #8A0F36 (138,15,54)
+  green leaves    #6ABE30 (106,190,48)  + dark leaf #37946E (55,148,110)
+  leaf shadow     #491675 (73,22,117)
+  outline         black #000000
+  (Seeds are dark-red dots on the red body in the authentic sprite, not white.)
+
+Other sources tried (2026-12-08):
+  - celeste.fandom.com wiki/API: dead — "We couldn't find an English wiki at this
+    URL"; direct curl returns HTTP 403 (Cloudflare). Correct domain is
+    celestegame.fandom.com.
+  - The Spriters Resource, Strawberry asset 242414
+    (https://www.spriters-resource.com/pc_computer/celeste/asset/242414/, 436 files
+    incl. Raw/strawberry/normal*.png and Animations/strawberry/idle/*.png):
+    page text is readable via the search crawler, but every curl download attempt
+    (asset page and https://www.spriters-resource.com/download/242414/) fails in
+    this sandbox — HTTP 000 / Cloudflare "Just a moment..." 403 challenge page.
+  - GitHub: SkinModHelper wiki "Graphics Dump" is a Google Drive link, not a repo;
+    no direct raw-PNG GitHub source for the vanilla strawberry was needed once the
+    wiki sprite was verified.
+  - File:StrawberryHD.png on the same wiki (64x88, 3216 colors) was rejected: it is
+    a smooth HD re-render, not the original pixel sprite.
+
+License note: Celeste sprite art is copyrighted by Maddy Makes Games / Extremely
+OK Games; this file is the game's original ripped sprite, for fan-mod use only.

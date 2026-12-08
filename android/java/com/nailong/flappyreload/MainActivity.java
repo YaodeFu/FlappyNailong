@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
     private static final int AUDIO_RATE = 22050;
     private static final int AUDIO_CHUNK = 512;
 
-    private static final int APP_VERSION_CODE = 7;
+    private static final int APP_VERSION_CODE = 9;
     private static final String UPDATE_MANIFEST_URL =
             "https://gitee.com/api/v5/repos/SaoZhengOvO/flappy-nailong/contents/version.json";
     /* raw 静态直链由 CDN 直出明文，不占 api/v5 的 60 次/小时配额，作为首选清单通道 */

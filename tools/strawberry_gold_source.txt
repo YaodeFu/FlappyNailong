@@ -1,0 +1,44 @@
+Celeste golden strawberry sprite — source note
+===============================================
+Saved file: strawberry_gold_source.png (180x160 PNG, RGBA, transparent background)
+Logical sprite size: 18x16 pixels native, stored as an exact 10x
+nearest-neighbour upscale (180x160) per user request. Every 10x10 block
+is uniform, palette still exactly 6 colors, binary alpha — crisp,
+clean edges, no blur. Downscaling the 180x160 file by 10x returns the
+original 18x16 pixels exactly. In-game display size is controlled
+separately by the renderer (36 px wide) and does not follow the file size.
+
+Source: Celeste Wiki (Fandom), File:Golden Strawberry.png
+  File page: https://celestegame.fandom.com/wiki/File:Golden_Strawberry.png
+  Direct image URL (Fandom API imageinfo, 2026-12-08):
+    https://static.wikia.nocookie.net/celestegame/images/6/61/Golden_Strawberry.png/revision/latest?cb=20200213043849
+  API record: 18x16, 199 bytes, uploaded 2020-02-13 (cb=20200213043849)
+  Shown on: https://celestegame.fandom.com/wiki/Collectibles
+    (Golden Strawberry section)
+  Note: Fandom's CDN serves the file as WebP regardless of Accept header,
+  and plain curl gets a Cloudflare "Just a moment..." challenge page;
+  the download only succeeds with
+    Referer: https://celestegame.fandom.com/wiki/File:Golden_Strawberry.png
+  The WebP bytes were converted to PNG with PIL; the PNG was verified
+  pixel-identical to the downloaded file (same 6 colors, same alpha).
+
+Palette (opaque pixels):
+  gold body       #DEC02A (222,192,42)  + highlight #FFEE42 (255,238,66)
+  seed shading    #8A760F (138,118,15)  + dark gold #755716 (117,87,22)
+  stem dots       #BC1616 (188,22,22)   (4 px, top of the berry)
+  outline         black #000000
+  (Unlike the red strawberry, the golden one has NO green leaves in the
+  authentic sprite — the whole berry including the calyx is gold.)
+
+Verification: rendered the 18x16 pixels as ASCII art — unmistakable
+strawberry silhouette (round body tapering to a point, small stem/calyx
+on top), 128 opaque pixels, 6 colors, binary alpha only.
+
+This is a SEPARATE original sprite from the red strawberry
+(tools/strawberry_source.png, 16x16). It was NOT produced by recoloring
+the red sprite: different native size (18x16 vs 16x16), different
+palette, different pixel layout.
+
+License note: Celeste sprite art is copyrighted by Maddy Makes Games /
+Extremely OK Games; this file is the game's original ripped sprite,
+for fan-mod use only.

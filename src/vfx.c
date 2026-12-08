@@ -943,7 +943,10 @@ void vfx_on_orb_pickup(float x, float y, int orb_type, int val)
 {
     int col = (orb_type == ORB_HEAL) ? 0x28F5A8 :
               ((orb_type == ORB_BOMB) ? 0xFFE824 :
-              ((orb_type == ORB_PIERCE) ? 0xC06BFF : 0x00E5FF));
+              ((orb_type == ORB_PIERCE) ? 0xC06BFF :
+              ((orb_type == ORB_BUFF_FIRE) ? 0xFF8C1A :
+              ((orb_type == ORB_BUFF_INVULN) ? 0xFFE9A8 :
+              ((orb_type == ORB_BUFF_HOMING) ? 0x37E08A : 0x00E5FF)))));
     int i;
     spawn_ring_ex(VFX_RING_ABSORB, x, y, 28.0f, 6.0f, 2.0f, 0.22f, 0.0f, col, 0xFFFFFF);
     for (i = 0; i < 6; i++) {
